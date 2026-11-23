@@ -210,7 +210,10 @@ internal static void TestMultipleImages()
         };
         var result = store.SaveCoverArtAsync(file, images).GetAwaiter().GetResult();
         Assert(result.Succeeded, $"multiple image save failed: {result.Details}");
-        Assert(result.ReloadedCoverArtImages.Count == 2, "multiple images were not reread");
+        var savedImages = store.LoadCoverArtImagesAsync(file).GetAwaiter().GetResult();
+        Assert(savedImages.Count == 2, "multiple images were not saved");
+        Assert(savedImages[0].Data.SequenceEqual(images[0].Data), "first cover image changed during save");
+        Assert(savedImages[1].Data.SequenceEqual(images[1].Data), "second cover image changed during save");
     }
 
 internal static void TestCoverArtExport()

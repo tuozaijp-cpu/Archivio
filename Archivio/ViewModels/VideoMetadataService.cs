@@ -57,8 +57,6 @@ namespace Archivio.ViewModels
         public bool OriginalFilePreserved { get; init; }
         /// <summary>保存後にファイルから再読み込みした実データ。</summary>
         public VideoMetadataSnapshot? ReloadedMetadata { get; init; }
-        /// <summary>カバー画像保存後にファイルから再読み込みした実データ。</summary>
-        public IReadOnlyList<CoverArtImageData> ReloadedCoverArtImages { get; init; } = Array.Empty<CoverArtImageData>();
     }
 
     public sealed class MetadataFieldCapabilityResult

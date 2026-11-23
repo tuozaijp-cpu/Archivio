@@ -188,14 +188,11 @@ namespace Archivio.ViewModels
                         tagFile.Tag.Pictures = pictures.ToArray();
                         tagFile.Save();
                     }
-                    // 一時ファイルからの読み込みを検証と保存後の表示データ生成に兼用する。
-                    var reloaded = ReadCoverArtImages(commit.WorkingPath);
                     commit.Commit();
                     return new VideoMetadataOperationResult
                     {
                         Succeeded = true,
-                        Message = LanguageManager.GetString("Msg_CoverImageSaved"),
-                        ReloadedCoverArtImages = reloaded
+                        Message = LanguageManager.GetString("Msg_CoverImageSaved")
                     };
                 }
                 catch (Exception ex)
@@ -218,21 +215,6 @@ namespace Archivio.ViewModels
                     };
                 }
             });
-        }
-
-        private static IReadOnlyList<CoverArtImageData> ReadCoverArtImages(string path)
-        {
-            using var savedFile = TagLib.File.Create(path);
-            return savedFile.Tag.Pictures
-                .Where(picture => picture?.Data?.Data is not null)
-                .Select(picture => new CoverArtImageData
-                {
-                    Data = picture!.Data.Data,
-                    MimeType = picture.MimeType ?? "image/jpeg",
-                    Description = picture.Description ?? string.Empty,
-                    Type = picture.Type
-                })
-                .ToList();
         }
 
         private static TagLibTechnicalProperties ReadTechnicalProperties(TagLib.File tagFile)

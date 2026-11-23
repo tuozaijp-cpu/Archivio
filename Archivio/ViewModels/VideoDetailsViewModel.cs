@@ -347,7 +347,7 @@ namespace Archivio.ViewModels
 
                 if (result.Succeeded)
                 {
-                    await LoadCoverArtAsync(targetVideo, force: true);
+                    await DispatcherHelper.RunOnUIThreadAsync(targetVideo.ResetCoverArtChangeTracking);
                     _onCoverArtSaved?.Invoke(targetVideo.FullPath);
                 }
 
@@ -554,10 +554,6 @@ namespace Archivio.ViewModels
             {
                 var file = await VideoFileStorageService.GetFileAsync(item);
                 var result = await _metadataService.SaveCoverArtAsync(file, item.CoverArtImages);
-                if (result.Succeeded)
-                {
-                    item.CoverArtImages = result.ReloadedCoverArtImages.ToList();
-                }
 
                 return result;
             }
