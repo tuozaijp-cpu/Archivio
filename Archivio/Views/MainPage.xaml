@@ -163,15 +163,21 @@
             <!-- 処理状態。操作ボタン列とは分離して表示する。 -->
             <Border
                 Grid.Row="1"
-                Height="40"
+                Height="60"
                 Padding="8,4"
                 CornerRadius="4"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                <TextBlock
-                    Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-                    TextWrapping="WrapWholeWords"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Center" />
+                <ScrollViewer
+                    HorizontalScrollBarVisibility="Disabled"
+                    HorizontalScrollMode="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Auto">
+                    <TextBlock
+                        Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                        TextWrapping="WrapWholeWords"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Top" />
+                </ScrollViewer>
             </Border>
         </Grid>
 
@@ -339,13 +345,6 @@
                             x:Name="CreateThumbnailSheetButton"
                             Content=""
                             Click="CreateThumbnailSheetButton_Click" />
-                        <ProgressRing
-                            x:Name="ThumbnailSheetProgressRing"
-                            Width="20"
-                            Height="20"
-                            IsActive="False"
-                            Visibility="Collapsed"
-                            VerticalAlignment="Center" />
                         <Button
                             x:Name="AddImageButton"
                             Content=""

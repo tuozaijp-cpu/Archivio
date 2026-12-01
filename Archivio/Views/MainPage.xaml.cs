@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Archivio.Controls;
+using Archivio.Helpers;
 using Archivio.Models;
 using Archivio.ViewModels;
 using Microsoft.UI.Xaml;
@@ -1471,10 +1472,14 @@ namespace Archivio.Views
                 return;
             }
 
+            var targetVideo = ViewModel.SelectedVideo;
             if (!_playbackController.IsPlaybackView || !_playbackController.HasSource
-                || ViewModel.SelectedVideo is not { } targetVideo)
+                || targetVideo is null)
             {
-                ViewModel.SetPlaybackError(LanguageManager.GetString("Msg_CaptureFramePlaybackRequired"));
+                var message = LanguageManager.GetString("Msg_CaptureFramePlaybackRequired");
+                ViewModel.SetPlaybackError(targetVideo is null
+                    ? message
+                    : DisplayFormatHelper.IncludeFileName(targetVideo.FileName, message));
                 return;
             }
 
@@ -1485,7 +1490,9 @@ namespace Archivio.Views
                 var ffmpegPath = await GetFfmpegPathAsync(cancellationToken);
                 if (ffmpegPath is null)
                 {
-                    ViewModel.SetPlaybackError(LanguageManager.GetString("Msg_FFmpegMissing"));
+                    ViewModel.SetPlaybackError(DisplayFormatHelper.IncludeFileName(
+                        targetVideo.FileName,
+                        LanguageManager.GetString("Msg_FFmpegMissing")));
                     return;
                 }
 
@@ -1510,7 +1517,9 @@ namespace Archivio.Views
             }
             catch (FfmpegProcessTimeoutException)
             {
-                ViewModel.SetPlaybackError(LanguageManager.GetString("Msg_FFmpegTimeout"));
+                ViewModel.SetPlaybackError(DisplayFormatHelper.IncludeFileName(
+                    targetVideo.FileName,
+                    LanguageManager.GetString("Msg_FFmpegTimeout")));
             }
             catch (Exception ex)
             {
@@ -1519,7 +1528,9 @@ namespace Archivio.Views
                     && string.IsNullOrWhiteSpace(mediaError.ErrorText)
                     ? LanguageManager.GetString("Msg_CaptureFrameUnavailable")
                     : ex.Message;
-                ViewModel.SetPlaybackError(LanguageManager.GetString("Msg_CaptureFrameFailed", error));
+                ViewModel.SetPlaybackError(DisplayFormatHelper.IncludeFileName(
+                    targetVideo.FileName,
+                    LanguageManager.GetString("Msg_CaptureFrameFailed", error)));
             }
         }
 
@@ -1532,6 +1543,9 @@ namespace Archivio.Views
             }
 
             _isThumbnailSheetGenerating = true;
+            ViewModel.SetOperationProgress(DisplayFormatHelper.IncludeFileName(
+                targetVideo.FileName,
+                LanguageManager.GetString("Status_ThumbnailSheetProcessing")));
             UpdateActionButtonStates();
             var cancellationToken = CancellationToken.None;
             try
@@ -1539,7 +1553,9 @@ namespace Archivio.Views
                 var ffmpegPath = await GetFfmpegPathAsync(cancellationToken);
                 if (ffmpegPath is null)
                 {
-                    ViewModel.SetPlaybackError(LanguageManager.GetString("Msg_FFmpegMissing"));
+                    ViewModel.SetPlaybackError(DisplayFormatHelper.IncludeFileName(
+                        targetVideo.FileName,
+                        LanguageManager.GetString("Msg_FFmpegMissing")));
                     return;
                 }
 
@@ -1576,22 +1592,32 @@ namespace Archivio.Views
                     data,
                     "image/png",
                     "Archivio thumbnail sheet");
+                if (ViewModel.SelectedVideo == targetVideo && !ViewModel.HasOperationError)
+                {
+                    ViewModel.SetOperationSuccess(DisplayFormatHelper.IncludeFileName(
+                        targetVideo.FileName,
+                        LanguageManager.GetString("Status_ThumbnailSheetCompleted")));
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
             }
             catch (FfmpegProcessTimeoutException)
             {
-                ViewModel.SetPlaybackError(LanguageManager.GetString("Msg_FFmpegTimeout"));
+                ViewModel.SetPlaybackError(DisplayFormatHelper.IncludeFileName(
+                    targetVideo.FileName,
+                    LanguageManager.GetString("Msg_FFmpegTimeout")));
             }
             catch (Exception ex)
             {
-                AppLogger.Error("サムネイルリストの生成に失敗しました", ex, targetVideo.FullPath);
+                AppLogger.Error("サムネイル一覧の生成に失敗しました", ex, targetVideo.FullPath);
                 var error = ex is FfmpegMediaProcessingException mediaError
                     && string.IsNullOrWhiteSpace(mediaError.ErrorText)
-                    ? "FFmpegでサムネイルリストを作成できませんでした。"
+                    ? "FFmpegでサムネイル一覧を作成できませんでした。"
                     : ex.Message;
-                ViewModel.SetPlaybackError(LanguageManager.GetString("Msg_ThumbnailSheetFailed", error));
+                ViewModel.SetPlaybackError(DisplayFormatHelper.IncludeFileName(
+                    targetVideo.FileName,
+                    LanguageManager.GetString("Msg_ThumbnailSheetFailed", error)));
             }
             finally
             {
@@ -1766,13 +1792,6 @@ namespace Archivio.Views
             SaveImageButton.IsEnabled = canInteractWithFile && ViewModel.CanSaveCoverArt;
             ExportImageButton.IsEnabled = canInteractWithFile && ViewModel.CanExportCoverArt;
             SaveMetadataButton.IsEnabled = canInteractWithFile && ViewModel.CanSaveMetadata;
-            ThumbnailSheetProgressRing.IsActive = _isThumbnailSheetGenerating;
-            ThumbnailSheetProgressRing.Visibility = _isThumbnailSheetGenerating
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            CreateThumbnailSheetButton.Content = _isThumbnailSheetGenerating
-                ? LanguageManager.GetString("Msg_ThumbnailSheetProcessing")
-                : LanguageManager.GetString("Button_CreateThumbnailSheet");
             ToolTipService.SetToolTip(
                 CreateThumbnailSheetButton,
                 _ffmpegPath is null

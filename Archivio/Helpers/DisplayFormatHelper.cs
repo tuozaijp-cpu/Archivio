@@ -66,6 +66,18 @@ namespace Archivio.Helpers
             return field;
         }
 
+        public static string IncludeFileName(string fileName, string message)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)
+                || string.IsNullOrEmpty(message)
+                || message.Contains(fileName, StringComparison.OrdinalIgnoreCase))
+            {
+                return message;
+            }
+
+            return $"{fileName}: {message}";
+        }
+
         public static string FormatOperationMessage(VideoMetadataOperationResult result)
         {
             var message = string.IsNullOrWhiteSpace(result.Details)

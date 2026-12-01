@@ -145,7 +145,7 @@ namespace Archivio.ViewModels
                 AppLogger.Error("選択中の動画カバー画像の読み込みに失敗しました", ex, item.FullPath);
                 if (operation.IsCurrent && SelectedVideo == item)
                 {
-                    _setError(LanguageManager.GetString("Msg_SelectedCoverArtLoadFailed"), ex, item.FullPath);
+                    SetOperationError(item, LanguageManager.GetString("Msg_SelectedCoverArtLoadFailed"), ex, item.FullPath);
                 }
             }
         }
@@ -196,7 +196,7 @@ namespace Archivio.ViewModels
                             ClearCoverArtState(item);
                             if (SelectedVideo == item)
                             {
-                                _setError(LanguageManager.GetString("Msg_CoverArtDisplayFailed"), ex, item.FullPath);
+                                SetOperationError(item, LanguageManager.GetString("Msg_CoverArtDisplayFailed"), ex, item.FullPath);
                             }
                         }
                     });
@@ -214,7 +214,7 @@ namespace Archivio.ViewModels
                     ClearCoverArtState(item);
                     if (SelectedVideo == item)
                     {
-                        _setError(LanguageManager.GetString("Msg_CoverArtLoadFailed"), ex, item.FullPath);
+                        SetOperationError(item, LanguageManager.GetString("Msg_CoverArtLoadFailed"), ex, item.FullPath);
                     }
                 });
             }
@@ -268,7 +268,7 @@ namespace Archivio.ViewModels
                             
                             if (SelectedVideo == targetVideo)
                             {
-                                _setSuccess(LanguageManager.GetString("Msg_NoChanges"));
+                                SetOperationSuccess(targetVideo, LanguageManager.GetString("Msg_NoChanges"));
                             }
                             OnPropertyChanged(nameof(HasPendingChanges));
                         });
@@ -294,12 +294,12 @@ namespace Archivio.ViewModels
 
                     if (result.Succeeded)
                     {
-                        _setSuccess(DisplayFormatHelper.FormatOperationMessage(result));
+                        SetOperationSuccess(targetVideo, DisplayFormatHelper.FormatOperationMessage(result));
                         targetVideo.ResetMetadataChangeTracking();
                     }
                     else
                     {
-                        _setError(DisplayFormatHelper.FormatOperationMessage(result), null, null);
+                        SetOperationError(targetVideo, DisplayFormatHelper.FormatOperationMessage(result));
                     }
 
                     OnPropertyChanged(nameof(HasPendingChanges));
@@ -315,7 +315,7 @@ namespace Archivio.ViewModels
                         return;
                     }
 
-                    _setError(LanguageManager.GetString("Msg_SaveError", ex.Message), ex, targetVideo.FullPath);
+                    SetOperationError(targetVideo, LanguageManager.GetString("Msg_SaveError", ex.Message), ex, targetVideo.FullPath);
                 });
             }
             finally
@@ -360,11 +360,11 @@ namespace Archivio.ViewModels
 
                     if (result.Succeeded)
                     {
-                        _setSuccess(DisplayFormatHelper.FormatOperationMessage(result));
+                        SetOperationSuccess(targetVideo, DisplayFormatHelper.FormatOperationMessage(result));
                     }
                     else
                     {
-                        _setError(DisplayFormatHelper.FormatOperationMessage(result), null, null);
+                        SetOperationError(targetVideo, DisplayFormatHelper.FormatOperationMessage(result));
                     }
 
                     OnPropertyChanged(nameof(HasPendingChanges));
@@ -380,7 +380,7 @@ namespace Archivio.ViewModels
                         return;
                     }
 
-                    _setError(LanguageManager.GetString("Msg_ImageSaveError", ex.Message), ex, targetVideo.FullPath);
+                    SetOperationError(targetVideo, LanguageManager.GetString("Msg_ImageSaveError", ex.Message), ex, targetVideo.FullPath);
                 });
             }
             finally
@@ -436,12 +436,12 @@ namespace Archivio.ViewModels
                 }
 
                 await _coverArtExportService.ExportAsync(file, image.Data);
-                _setSuccess(LanguageManager.GetString("Msg_CoverImageExported", file.Name));
+                SetOperationSuccess(targetVideo, LanguageManager.GetString("Msg_CoverImageExported", file.Name));
             }
             catch (Exception ex)
             {
                 AppLogger.Error("埋め込み画像の書き出しに失敗しました", ex, targetVideo.FullPath);
-                _setError(LanguageManager.GetString("Msg_CoverImageExportFailed", ex.Message), ex, targetVideo.FullPath);
+                SetOperationError(targetVideo, LanguageManager.GetString("Msg_CoverImageExportFailed", ex.Message), ex, targetVideo.FullPath);
             }
         }
 
@@ -573,9 +573,15 @@ namespace Archivio.ViewModels
             }
         }
 
+        private void SetOperationError(VideoFileItem targetVideo, string message, Exception? ex = null, string? targetPath = null)
+            => _setError(DisplayFormatHelper.IncludeFileName(targetVideo.FileName, message), ex, targetPath);
+
+        private void SetOperationSuccess(VideoFileItem targetVideo, string message)
+            => _setSuccess(DisplayFormatHelper.IncludeFileName(targetVideo.FileName, message));
+
         public async Task AddCoverArtImageAsync()
         {
-            if (SelectedVideo is null)
+            if (SelectedVideo is not { } targetVideo)
             {
                 return;
             }
@@ -604,29 +610,29 @@ namespace Archivio.ViewModels
                 var bytes = await File.ReadAllBytesAsync(file.Path);
                 var bitmap = await VideoThumbnailImageProcessor.CreateBitmapImageAsync(bytes);
 
-                SelectedVideo.CoverArtImages.Add(new CoverArtImageData
+                targetVideo.CoverArtImages.Add(new CoverArtImageData
                 {
                     Data = bytes,
                     MimeType = file.ContentType ?? "image/jpeg",
                     Description = file.Name
                 });
-                SelectedVideo.CoverArts.Add(bitmap);
-                SelectedVideo.HasCoverArt = true;
-                SelectedVideo.SelectedCoverArtIndex = SelectedVideo.CoverArts.Count - 1;
-                SelectedVideo.IsCoverArtDirty = true;
+                targetVideo.CoverArts.Add(bitmap);
+                targetVideo.HasCoverArt = true;
+                targetVideo.SelectedCoverArtIndex = targetVideo.CoverArts.Count - 1;
+                targetVideo.IsCoverArtDirty = true;
 
-                SelectedVideo.NotifyCoverArtPropertiesChanged();
+                targetVideo.NotifyCoverArtPropertiesChanged();
                 OnPropertyChanged(nameof(HasPendingChanges));
             }
             catch (Exception ex)
             {
-                _setError(LanguageManager.GetString("Msg_AddImageFailed", ex.Message), ex, file.Path);
+                SetOperationError(targetVideo, LanguageManager.GetString("Msg_AddImageFailed", ex.Message), ex, file.Path);
             }
         }
 
         public async Task ImportCoverArtImageAsync(StorageFile file, bool replaceSelected)
         {
-            if (SelectedVideo is null || file is null)
+            if (SelectedVideo is not { } targetVideo || file is null)
             {
                 return;
             }
@@ -642,29 +648,30 @@ namespace Archivio.ViewModels
                     MimeType = file.ContentType ?? "image/jpeg",
                     Description = file.Name
                 };
-                var selectedIndex = SelectedVideo.SelectedCoverArtIndex;
+                var selectedIndex = targetVideo.SelectedCoverArtIndex;
                 if (replaceSelected
                     && selectedIndex >= 0
-                    && selectedIndex < SelectedVideo.CoverArtImages.Count)
+                    && selectedIndex < targetVideo.CoverArtImages.Count)
                 {
-                    SelectedVideo.CoverArtImages[selectedIndex] = image;
-                    SelectedVideo.CoverArts[selectedIndex] = bitmap;
+                    targetVideo.CoverArtImages[selectedIndex] = image;
+                    targetVideo.CoverArts[selectedIndex] = bitmap;
                 }
                 else
                 {
-                    SelectedVideo.CoverArtImages.Add(image);
-                    SelectedVideo.CoverArts.Add(bitmap);
-                    SelectedVideo.SelectedCoverArtIndex = SelectedVideo.CoverArts.Count - 1;
+                    targetVideo.CoverArtImages.Add(image);
+                    targetVideo.CoverArts.Add(bitmap);
+                    targetVideo.SelectedCoverArtIndex = targetVideo.CoverArts.Count - 1;
                 }
 
-                SelectedVideo.HasCoverArt = true;
-                SelectedVideo.IsCoverArtDirty = true;
-                SelectedVideo.NotifyCoverArtPropertiesChanged();
+                targetVideo.HasCoverArt = true;
+                targetVideo.IsCoverArtDirty = true;
+                targetVideo.NotifyCoverArtPropertiesChanged();
                 OnPropertyChanged(nameof(HasPendingChanges));
             }
             catch (Exception ex)
             {
-                _setError(
+                SetOperationError(
+                    targetVideo,
                     LanguageManager.GetString(replaceSelected
                         ? "Msg_ReplaceImageFailed"
                         : "Msg_AddImageFailed", ex.Message),
@@ -675,7 +682,7 @@ namespace Archivio.ViewModels
 
         public async Task AddGeneratedCoverArtImageAsync(byte[] data, string mimeType, string description)
         {
-            if (SelectedVideo is null || data is null || data.Length == 0)
+            if (SelectedVideo is not { } targetVideo || data is null || data.Length == 0)
             {
                 return;
             }
@@ -684,34 +691,34 @@ namespace Archivio.ViewModels
             {
                 var bitmap = await VideoThumbnailImageProcessor.CreateBitmapImageAsync(data);
 
-                SelectedVideo.CoverArtImages.Add(new CoverArtImageData
+                targetVideo.CoverArtImages.Add(new CoverArtImageData
                 {
                     Data = data,
                     MimeType = string.IsNullOrWhiteSpace(mimeType) ? "image/png" : mimeType,
                     Description = description
                 });
-                SelectedVideo.CoverArts.Add(bitmap);
-                SelectedVideo.HasCoverArt = true;
-                SelectedVideo.SelectedCoverArtIndex = SelectedVideo.CoverArts.Count - 1;
-                SelectedVideo.IsCoverArtDirty = true;
-                SelectedVideo.NotifyCoverArtPropertiesChanged();
+                targetVideo.CoverArts.Add(bitmap);
+                targetVideo.HasCoverArt = true;
+                targetVideo.SelectedCoverArtIndex = targetVideo.CoverArts.Count - 1;
+                targetVideo.IsCoverArtDirty = true;
+                targetVideo.NotifyCoverArtPropertiesChanged();
                 OnPropertyChanged(nameof(HasPendingChanges));
             }
             catch (Exception ex)
             {
-                _setError(LanguageManager.GetString("Msg_AddImageFailed", ex.Message), ex, null);
+                SetOperationError(targetVideo, LanguageManager.GetString("Msg_AddImageFailed", ex.Message), ex, targetVideo.FullPath);
             }
         }
 
         public async Task ReplaceCoverArtImageAsync()
         {
-            if (SelectedVideo is null)
+            if (SelectedVideo is not { } targetVideo)
             {
                 return;
             }
 
-            int index = SelectedVideo.SelectedCoverArtIndex;
-            if (index < 0 || index >= SelectedVideo.CoverArts.Count)
+            int index = targetVideo.SelectedCoverArtIndex;
+            if (index < 0 || index >= targetVideo.CoverArts.Count)
             {
                 return;
             }
@@ -740,21 +747,21 @@ namespace Archivio.ViewModels
                 var bytes = await File.ReadAllBytesAsync(file.Path);
                 var bitmap = await VideoThumbnailImageProcessor.CreateBitmapImageAsync(bytes);
 
-                SelectedVideo.CoverArtImages[index] = new CoverArtImageData
+                targetVideo.CoverArtImages[index] = new CoverArtImageData
                 {
                     Data = bytes,
                     MimeType = file.ContentType ?? "image/jpeg",
                     Description = file.Name
                 };
-                SelectedVideo.CoverArts[index] = bitmap;
-                SelectedVideo.IsCoverArtDirty = true;
+                targetVideo.CoverArts[index] = bitmap;
+                targetVideo.IsCoverArtDirty = true;
 
-                SelectedVideo.NotifyCoverArtPropertiesChanged();
+                targetVideo.NotifyCoverArtPropertiesChanged();
                 OnPropertyChanged(nameof(HasPendingChanges));
             }
             catch (Exception ex)
             {
-                _setError(LanguageManager.GetString("Msg_ReplaceImageFailed", ex.Message), ex, file.Path);
+                SetOperationError(targetVideo, LanguageManager.GetString("Msg_ReplaceImageFailed", ex.Message), ex, file.Path);
             }
         }
 

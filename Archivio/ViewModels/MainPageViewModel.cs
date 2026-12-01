@@ -286,6 +286,17 @@ namespace Archivio.ViewModels
             SetStatusError(message);
         }
 
+        public void SetOperationProgress(string message)
+        {
+            HasOperationError = false;
+            StatusMessage = message;
+        }
+
+        public void SetOperationSuccess(string message)
+        {
+            SetStatusSuccess(message);
+        }
+
         public void RefreshLocalizedText()
         {
             foreach (var item in _allVideosList)
