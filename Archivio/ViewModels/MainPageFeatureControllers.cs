@@ -25,6 +25,8 @@ public sealed class VideoDetailsController
     public VideoDetailsController(VideoDetailsViewModel viewModel) => _viewModel = viewModel;
 
     public Task SaveMetadataAsync() => _viewModel.SaveMetadataAsync();
+    public Task<VideoMetadataOperationResult?> SaveMetadataForBatchAsync(VideoFileItem item)
+        => _viewModel.SaveMetadataForBatchAsync(item);
     public Task SaveCoverArtAsync() => _viewModel.SaveCoverArtAsync();
     public Task ExportCoverArtAsync() => _viewModel.ExportCoverArtAsync();
     public Task AddCoverArtAsync() => _viewModel.AddCoverArtImageAsync();
@@ -45,6 +47,9 @@ public sealed class VideoFileOperationsController
 
     public Task RenameAsync(VideoFileItem item, string newName)
         => _viewModel.RenameVideoAsync(item, newName);
+
+    public Task<(bool Succeeded, string? ErrorMessage)> RenameForBatchAsync(VideoFileItem item, string newName)
+        => _viewModel.RenameVideoForBatchAsync(item, newName);
 
     public Task DeleteAsync(VideoFileItem item)
         => _viewModel.DeleteVideoAsync(item);

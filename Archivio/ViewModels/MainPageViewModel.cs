@@ -24,6 +24,7 @@ namespace Archivio.ViewModels
     public sealed class MainPageViewModel : ViewModelBase
     {
         private ObservableCollection<VideoFileItem> _videos = new();
+        private readonly ObservableCollection<VideoFileItem> _selectedVideos = new();
         private VideoFileItem? _selectedVideo;
         private string _folderPath = string.Empty;
         private bool _isBusy;
@@ -165,6 +166,31 @@ namespace Archivio.ViewModels
             }
         }
 
+        public IReadOnlyList<VideoFileItem> SelectedVideos => _selectedVideos;
+
+        public void SetSelectedVideos(IEnumerable<VideoFileItem> videos, VideoFileItem? activeVideo)
+        {
+            ArgumentNullException.ThrowIfNull(videos);
+
+            var selection = videos.Distinct().ToList();
+            if (activeVideo is not null && !selection.Contains(activeVideo))
+            {
+                selection.Add(activeVideo);
+            }
+
+            if (!_selectedVideos.SequenceEqual(selection))
+            {
+                _selectedVideos.Clear();
+                foreach (var video in selection)
+                {
+                    _selectedVideos.Add(video);
+                }
+            }
+
+            SelectedVideo = activeVideo ?? selection.LastOrDefault();
+            OnPropertyChanged(nameof(SelectedVideos));
+        }
+
         public VideoFileItem? SelectedVideo
         {
             get => _selectedVideo;
@@ -177,6 +203,18 @@ namespace Archivio.ViewModels
 
                 if (SetProperty(ref _selectedVideo, value))
                 {
+                    if (value is null)
+                    {
+                        _selectedVideos.Clear();
+                        OnPropertyChanged(nameof(SelectedVideos));
+                    }
+                    else if (!_selectedVideos.Contains(value))
+                    {
+                        _selectedVideos.Clear();
+                        _selectedVideos.Add(value);
+                        OnPropertyChanged(nameof(SelectedVideos));
+                    }
+
                     var selectionOperation = _selectionOperations.Start();
                     if (_selectedVideo is not null)
                     {
@@ -297,6 +335,11 @@ namespace Archivio.ViewModels
             SetStatusSuccess(message);
         }
 
+        public void SetOperationError(string message)
+        {
+            SetStatusError(message);
+        }
+
         public void RefreshLocalizedText()
         {
             foreach (var item in _allVideosList)
@@ -351,17 +394,13 @@ namespace Archivio.ViewModels
         {
             var resultList = _filterManager.Apply(_allVideosList).ToList();
             var previouslySelected = SelectedVideo;
+            var visibleSelection = SelectedVideos.Where(resultList.Contains).ToList();
 
             Videos = new ObservableCollection<VideoFileItem>(resultList);
-
-            if (previouslySelected != null && resultList.Contains(previouslySelected))
-            {
-                SelectedVideo = previouslySelected;
-            }
-            else
-            {
-                SelectedVideo = null;
-            }
+            var activeSelection = previouslySelected is not null && visibleSelection.Contains(previouslySelected)
+                ? previouslySelected
+                : visibleSelection.LastOrDefault();
+            SetSelectedVideos(visibleSelection, activeSelection);
         }
 
         public bool CanExportCsv => Videos is not null && Videos.Count > 0;
@@ -582,19 +621,34 @@ namespace Archivio.ViewModels
             }
         }
 
-        public async Task RenameVideoAsync(VideoFileItem item, string newName)
+        public Task RenameVideoAsync(VideoFileItem item, string newName)
+            => RenameVideoCoreAsync(item, newName, publishStatus: true);
+
+        public Task<(bool Succeeded, string? ErrorMessage)> RenameVideoForBatchAsync(VideoFileItem item, string newName)
+            => RenameVideoCoreAsync(item, newName, publishStatus: false);
+
+        private async Task<(bool Succeeded, string? ErrorMessage)> RenameVideoCoreAsync(VideoFileItem item, string newName, bool publishStatus)
         {
-            var file = await VideoFileStorageService.GetFileAsync(item);
-            if (string.IsNullOrWhiteSpace(newName) || newName == file.Name)
+            if (string.IsNullOrWhiteSpace(newName))
             {
-                return;
+                return (false, "A new file name is required.");
             }
 
             var oldPath = item.FullPath;
-
-            HasOperationError = false;
+            StorageFile? file = null;
             try
             {
+                file = await VideoFileStorageService.GetFileAsync(item);
+                if (string.Equals(newName, file.Name, StringComparison.Ordinal))
+                {
+                    return (true, null);
+                }
+
+                if (publishStatus)
+                {
+                    HasOperationError = false;
+                }
+
                 await _fileOperationsService.RenameAsync(file, newName);
                 item.UpdatePath(file.Path);
 
@@ -610,7 +664,7 @@ namespace Archivio.ViewModels
                         var currentMetadata = item.CreateCurrentMetadataSnapshot();
 
                         // メモリキャッシュのキーも更新
-                    if (_metadataCache.TryRemove(oldPath, out var cachedMeta))
+                        if (_metadataCache.TryRemove(oldPath, out var cachedMeta))
                         {
                             _metadataCache[newPath] = cachedMeta;
                         }
@@ -630,12 +684,30 @@ namespace Archivio.ViewModels
                     AppLogger.Error("ファイル名変更後のキャッシュ更新に失敗しました", ex, item.FullPath);
                 }
 
-                SetStatusSuccess(LanguageManager.GetString("Msg_RenameSuccess"));
+                if (publishStatus)
+                {
+                    SetStatusSuccess(LanguageManager.GetString("Msg_RenameSuccess"));
+                }
+
+                return (true, null);
             }
             catch (Exception ex)
             {
-                item.UpdatePath(file.Path);
-                SetStatusError(LanguageManager.GetString("Msg_RenameFailed", ex.Message), ex, item.FullPath);
+                if (file is not null)
+                {
+                    item.UpdatePath(file.Path);
+                }
+
+                if (publishStatus)
+                {
+                    SetStatusError(LanguageManager.GetString("Msg_RenameFailed", ex.Message), ex, item.FullPath);
+                }
+                else
+                {
+                    AppLogger.Error("ファイル名の変更に失敗しました", ex, item.FullPath);
+                }
+
+                return (false, ex.Message);
             }
         }
 

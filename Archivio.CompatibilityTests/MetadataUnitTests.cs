@@ -71,6 +71,130 @@ internal static void TestMetadataFileNameTemplateService()
         Assert(service.Build(item, @"literal{").FileName == "literal{.mp4", "unclosed brace was not preserved as literal text");
     }
 
+internal static void TestBatchMetadataEditService()
+{
+    MetadataFieldCatalog.RefreshCustomFields(new[]
+    {
+        new CustomMetadataFieldDefinition
+        {
+            Id = "custom.batch-integer",
+            DisplayName = "Batch integer",
+            ValueType = "Integer",
+            Category = "Technical",
+            IsEditable = true
+        }
+    });
+
+    try
+    {
+        var first = new VideoFileItem("first.mp4");
+        var second = new VideoFileItem("second.mp4");
+        first.Title = "Unselected field";
+        second.Title = "Unselected field";
+        first.StructuredMetadata.Work.Subtitle = "Original";
+        second.StructuredMetadata.Work.Subtitle = "Original";
+
+        var edits = new[]
+        {
+            new BatchMetadataFieldEdit("work.subtitle", string.Empty),
+            new BatchMetadataFieldEdit("work.alternate-titles", "Alternate A; Alternate B"),
+            new BatchMetadataFieldEdit("custom.batch-integer", "42")
+        };
+        Assert(BatchMetadataEditService.TryCreatePlan(edits, out var plan, out _),
+            "valid standard and custom batch values were rejected");
+
+        BatchMetadataEditService.Apply(first, plan);
+        BatchMetadataEditService.Apply(second, plan);
+
+        Assert(first.StructuredMetadata.Work.Subtitle == string.Empty
+            && second.StructuredMetadata.Work.Subtitle == string.Empty,
+            "checked blank standard value did not clear the field for all videos");
+        Assert(first.StructuredMetadata.Work.AlternateTitles.SequenceEqual(new[] { "Alternate A", "Alternate B" })
+            && second.StructuredMetadata.Work.AlternateTitles.SequenceEqual(new[] { "Alternate A", "Alternate B" })
+            && !ReferenceEquals(first.StructuredMetadata.Work.AlternateTitles, second.StructuredMetadata.Work.AlternateTitles),
+            "standard multi-text values were not independently applied to each video");
+        Assert(first.StructuredMetadata.CustomFields["custom.batch-integer"].Integer == 42
+            && second.StructuredMetadata.CustomFields["custom.batch-integer"].Integer == 42,
+            "custom integer value was not applied to all videos");
+        Assert(!ReferenceEquals(
+                first.StructuredMetadata.CustomFields["custom.batch-integer"],
+                second.StructuredMetadata.CustomFields["custom.batch-integer"]),
+            "batch-applied custom values were shared between videos");
+        Assert(first.Title == "Unselected field" && second.Title == "Unselected field",
+            "an unchecked metadata field was modified");
+        Assert(first.DirtyCustomMetadataFieldIds.Contains("work.subtitle")
+            && first.DirtyCustomMetadataFieldIds.Contains("custom.batch-integer"),
+            "batch edits did not mark the stable metadata IDs as changed");
+
+        Assert(BatchMetadataEditService.TryCreatePlan(
+            new[] { new BatchMetadataFieldEdit("custom.batch-integer", string.Empty) },
+            out var clearPlan,
+            out _),
+            "an empty custom value was rejected");
+        BatchMetadataEditService.Apply(second, clearPlan);
+        Assert(second.StructuredMetadata.CustomFields["custom.batch-integer"].Integer is null,
+            "checked blank custom value did not clear the field");
+
+        var invalidEdit = new[]
+        {
+            new BatchMetadataFieldEdit("custom.batch-integer", "not-an-integer")
+        };
+        Assert(!BatchMetadataEditService.TryCreatePlan(invalidEdit, out _, out var invalidId)
+            && invalidId == "custom.batch-integer",
+            "invalid custom numeric input was not rejected before application");
+        Assert(first.StructuredMetadata.CustomFields["custom.batch-integer"].Integer == 42,
+            "invalid input changed the existing value");
+        Assert(!BatchMetadataEditService.TryCreatePlan(
+            new[] { new BatchMetadataFieldEdit("evaluation.rating", "6") },
+            out _,
+            out _),
+            "out-of-range standard rating was accepted");
+        Assert(BatchMetadataEditService.EditableFields.Any(field => field.Id == "custom.batch-integer"),
+            "an editable custom field was excluded because of its category");
+        Assert(!BatchMetadataEditService.EditableFields.Any(field =>
+            !field.IsCustom
+                && field.Category is MetadataFieldCategory.File or MetadataFieldCategory.Artwork or MetadataFieldCategory.Technical),
+            "read-only standard fields were included in batch editing");
+    }
+    finally
+    {
+        MetadataFieldCatalog.RefreshCustomFields(null);
+    }
+}
+
+internal static void TestBatchRenamePlanningService()
+{
+    var directory = Path.Combine(TestFixture.Root, "batch-rename-planning");
+    Directory.CreateDirectory(directory);
+    IoFile.WriteAllText(Path.Combine(directory, "reserved.mp4"), string.Empty);
+
+    var duplicateOne = new VideoFileItem(Path.Combine(directory, "one.mp4")) { Title = "duplicate" };
+    var duplicateTwo = new VideoFileItem(Path.Combine(directory, "two.mp4")) { Title = "duplicate" };
+    var unchanged = new VideoFileItem(Path.Combine(directory, "unchanged.mp4")) { Title = "unchanged" };
+    var occupied = new VideoFileItem(Path.Combine(directory, "occupied-source.mp4")) { Title = "reserved" };
+    var ready = new VideoFileItem(Path.Combine(directory, "ready-source.mp4")) { Title = "fresh" };
+
+    var candidates = new BatchRenamePlanningService().Build(
+        new[] { duplicateOne, duplicateTwo, unchanged, occupied, ready },
+        @"\work.title");
+
+    Assert(candidates[0].Disposition == BatchRenameDisposition.Collision
+        && candidates[1].Disposition == BatchRenameDisposition.Collision,
+        "duplicate batch targets were not both marked as collisions");
+    Assert(candidates[2].Disposition == BatchRenameDisposition.Unchanged,
+        "a file already matching its generated name was not skipped");
+    Assert(candidates[3].Disposition == BatchRenameDisposition.Collision,
+        "an existing file collision was not detected");
+    Assert(candidates[4].Disposition == BatchRenameDisposition.Ready
+        && candidates[4].NewName == "fresh.mp4",
+        "a non-conflicting generated name was not available");
+
+    var invalid = new BatchRenamePlanningService().Build(new[] { ready }, @"\unknown.field");
+    Assert(invalid[0].Disposition == BatchRenameDisposition.InvalidTemplate
+        && invalid[0].InvalidFieldIds.Contains("unknown.field"),
+        "invalid filename template was not reported");
+}
+
 internal static void TestFileSaveOperationState()
     {
         var item = new VideoFileItem("video.mp4");

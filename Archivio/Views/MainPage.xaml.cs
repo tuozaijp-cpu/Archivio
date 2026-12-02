@@ -123,6 +123,8 @@ namespace Archivio.Views
                 // Context Menu
                 RenameMenuItem.Text = LanguageManager.GetString("Menu_Rename");
                 RenameFromMetadataMenuItem.Text = LanguageManager.GetString("Menu_RenameFromMetadata");
+                BatchEditMetadataMenuItem.Text = LanguageManager.GetString("Menu_BatchEditMetadata");
+                BatchRenameFromMetadataMenuItem.Text = LanguageManager.GetString("Menu_BatchRenameFromMetadata");
                 DeleteMenuItem.Text = LanguageManager.GetString("Menu_Delete");
                 ReMuxMenuItem.Text = LanguageManager.GetString("Menu_ReMux");
                 ClearCacheMenuItem.Text = LanguageManager.GetString("Menu_ClearCache");
@@ -1748,10 +1750,17 @@ namespace Archivio.Views
         {
             if (e.PropertyName == nameof(MainPageViewModel.SelectedVideo))
             {
+                SyncVideoSelectionToControls();
+                UpdateContextMenuState();
                 RefreshCustomDetailControls();
                 UpdateActionButtonStates();
                 // 別ファイルを選択したら、現在の動画と標準コントロールを終了する。
                 await _playbackController.OnSelectedVideoChangedAsync();
+            }
+            else if (e.PropertyName == nameof(MainPageViewModel.SelectedVideos))
+            {
+                SyncVideoSelectionToControls();
+                UpdateContextMenuState();
             }
             else if (e.PropertyName is nameof(MainPageViewModel.CanStartVideoFileActions)
                 or nameof(MainPageViewModel.CanAddCoverArt)
@@ -1778,7 +1787,9 @@ namespace Archivio.Views
 
         private void UpdateActionButtonStates()
         {
-            var canInteractWithFile = ViewModel.CanStartVideoFileActions && !_playbackController.IsPlaybackView;
+            var canInteractWithFile = ViewModel.CanStartVideoFileActions
+                && !_playbackController.IsPlaybackView
+                && !_isBatchOperationRunning;
             var canEditCoverArt = canInteractWithFile && !_isThumbnailSheetGenerating;
             VideoPlaybackToggleButton.IsEnabled = CanStartVideoPlayback && !_playbackController.IsPlaybackView;
             CoverArtViewToggleButton.IsEnabled = ViewModel.CanStartVideoFileActions;
@@ -1790,7 +1801,7 @@ namespace Archivio.Views
             ReplaceImageButton.IsEnabled = canEditCoverArt && ViewModel.CanModifyCoverArt;
             DeleteImageButton.IsEnabled = canEditCoverArt && ViewModel.CanModifyCoverArt;
             SaveImageButton.IsEnabled = canInteractWithFile && ViewModel.CanSaveCoverArt;
-            ExportImageButton.IsEnabled = canInteractWithFile && ViewModel.CanExportCoverArt;
+            ExportImageButton.IsEnabled = canEditCoverArt && ViewModel.CanExportCoverArt;
             SaveMetadataButton.IsEnabled = canInteractWithFile && ViewModel.CanSaveMetadata;
             ToolTipService.SetToolTip(
                 CreateThumbnailSheetButton,
@@ -1905,7 +1916,22 @@ namespace Archivio.Views
             {
                 var elements = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(point, sender);
                 var item = elements.OfType<GridViewItem>().FirstOrDefault();
-                VideoThumbnailGridView.SelectedItem = item?.DataContext as VideoFileItem;
+                var video = item?.DataContext as VideoFileItem;
+                if (video is null)
+                {
+                    VideoThumbnailGridView.SelectedItems.Clear();
+                    VideoThumbnailGridView.SelectedItem = null;
+                }
+                else
+                {
+                    if (!VideoThumbnailGridView.SelectedItems.Contains(video))
+                    {
+                        VideoThumbnailGridView.SelectedItems.Clear();
+                        VideoThumbnailGridView.SelectedItems.Add(video);
+                    }
+
+                    VideoThumbnailGridView.SelectedItem = video;
+                }
             }
 
             UpdateContextMenuState();
@@ -1940,7 +1966,9 @@ namespace Archivio.Views
 
         private async void ExportImageButton_ClickCore(object sender, RoutedEventArgs e)
         {
-            if (!ViewModel.CanExportCoverArt || _playbackController.IsPlaybackView)
+            if (!ViewModel.CanExportCoverArt
+                || _playbackController.IsPlaybackView
+                || _isThumbnailSheetGenerating)
             {
                 return;
             }
@@ -2257,13 +2285,20 @@ namespace Archivio.Views
             {
                 var elements = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(point, sender);
                 var row = elements.OfType<DataGridRow>().FirstOrDefault();
-                if (row != null)
+                var video = row?.DataContext as VideoFileItem;
+                if (video is not null)
                 {
-                    VideoListDataGrid.SelectedItem = row.DataContext;
+                    if (!VideoListDataGrid.SelectedItems.Contains(video))
+                    {
+                        VideoListDataGrid.SelectedItems.Clear();
+                        VideoListDataGrid.SelectedItems.Add(video);
+                    }
+
+                    VideoListDataGrid.SelectedItem = video;
                 }
                 else
                 {
-                    // Clicked on empty space: clear selection
+                    VideoListDataGrid.SelectedItems.Clear();
                     VideoListDataGrid.SelectedItem = null;
                 }
             }
@@ -2274,9 +2309,14 @@ namespace Archivio.Views
         private void UpdateContextMenuState()
         {
             // Dynamically enable/disable menu items
-            bool isItemSelected = ViewModel.IsVideoSelected;
+            bool isItemSelected = ViewModel.IsVideoSelected && !_isBatchOperationRunning;
             RenameMenuItem.IsEnabled = isItemSelected;
             RenameFromMetadataMenuItem.IsEnabled = isItemSelected;
+            bool canRunBatchOperation = !_isBatchOperationRunning
+                && ViewModel.SelectedVideos.Count > 1
+                && ViewModel.SelectedVideos.All(video => !video.IsFileSaveInProgress);
+            BatchEditMetadataMenuItem.IsEnabled = canRunBatchOperation;
+            BatchRenameFromMetadataMenuItem.IsEnabled = canRunBatchOperation;
             DeleteMenuItem.IsEnabled = isItemSelected;
             ReMuxMenuItem.IsEnabled = isItemSelected;
 

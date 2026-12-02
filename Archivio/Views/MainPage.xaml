@@ -74,7 +74,13 @@
 
         <Grid Grid.Row="0" RowDefinitions="Auto,Auto" RowSpacing="8">
             <!-- フォルダ操作・検索・表示・設定を1行に集約 -->
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <ContentControl
+                x:Name="TopCommandsPanel"
+                Grid.Row="0"
+                Padding="0"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button
                     x:Name="ChooseFolderButton"
@@ -158,7 +164,8 @@
                     </ComboBox>
                     </StackPanel>
                 </ScrollViewer>
-            </Grid>
+                </Grid>
+            </ContentControl>
 
             <!-- 処理状態。操作ボタン列とは分離して表示する。 -->
             <Border
@@ -210,8 +217,8 @@
                     CanUserReorderColumns="True"
                     IsReadOnly="True"
                     ItemsSource="{x:Bind ViewModel.Videos, Mode=OneWay}"
-                    SelectedItem="{x:Bind ViewModel.SelectedVideo, Mode=TwoWay}"
-                    SelectionMode="Single"
+                    SelectionMode="Extended"
+                    SelectionChanged="VideoListDataGrid_SelectionChanged"
                     DoubleTapped="DataGrid_DoubleTapped"
                     ContextRequested="VideoListDataGrid_ContextRequested"
                     Sorting="VideoListDataGrid_Sorting"
@@ -220,6 +227,10 @@
                         <MenuFlyout>
                             <MenuFlyoutItem x:Name="RenameMenuItem" Text="" Click="RenameMenuItem_Click" />
                             <MenuFlyoutItem x:Name="RenameFromMetadataMenuItem" Text="" Click="RenameFromMetadataMenuItem_Click" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="BatchEditMetadataMenuItem" Text="" Click="BatchEditMetadataMenuItem_Click" />
+                            <MenuFlyoutItem x:Name="BatchRenameFromMetadataMenuItem" Text="" Click="BatchRenameFromMetadataMenuItem_Click" />
+                            <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="DeleteMenuItem" Text="" Click="DeleteMenuItem_Click" />
                             <MenuFlyoutItem x:Name="ReMuxMenuItem" Text="" Click="ReMuxMenuItem_Click" />
                             <MenuFlyoutSeparator />
@@ -235,8 +246,8 @@
                 <GridView
                     x:Name="VideoThumbnailGridView"
                     ItemsSource="{x:Bind ViewModel.Videos, Mode=OneWay}"
-                    SelectedItem="{x:Bind ViewModel.SelectedVideo, Mode=TwoWay}"
-                    SelectionMode="Single"
+                    SelectionMode="Extended"
+                    SelectionChanged="VideoThumbnailGridView_SelectionChanged"
                     IsItemClickEnabled="False"
                     IsSwipeEnabled="False"
                     DoubleTapped="DataGrid_DoubleTapped"
@@ -303,7 +314,13 @@
         </controls:GridSplitter>
 
         <!-- Row 3: Details Area -->
-        <Grid Grid.Row="3" Margin="0,12,0,0">
+        <ContentControl
+            x:Name="DetailsPanel"
+            Grid.Row="3"
+            Padding="0"
+            HorizontalContentAlignment="Stretch"
+            VerticalContentAlignment="Stretch">
+            <Grid Margin="0,12,0,0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -550,6 +567,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
-        </Grid>
+            </Grid>
+        </ContentControl>
     </Grid>
 </Page>

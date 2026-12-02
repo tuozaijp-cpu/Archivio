@@ -18,6 +18,8 @@ internal static class CompatibilityTestCatalog
     internal static IReadOnlyList<CompatibilityTestCase> All { get; } = new List<CompatibilityTestCase>
     {
         new("Metadata unit", "filename template service", MetadataUnitTests.TestMetadataFileNameTemplateService),
+        new("Metadata unit", "batch metadata edit service", MetadataUnitTests.TestBatchMetadataEditService),
+        new("Metadata unit", "batch rename planning service", MetadataUnitTests.TestBatchRenamePlanningService),
         new("Metadata unit", "custom editor value conversion", MetadataUnitTests.TestCustomMetadataEditorValueConversion),
         new("Metadata unit", "field format capabilities", MetadataUnitTests.TestMetadataFieldFormatCapabilities),
         new("Metadata unit", "file save operation state", MetadataUnitTests.TestFileSaveOperationState),

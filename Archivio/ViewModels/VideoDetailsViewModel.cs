@@ -232,20 +232,29 @@ namespace Archivio.ViewModels
             item.ResetCoverArtChangeTracking();
         }
 
-        public async Task SaveMetadataAsync()
+        public Task SaveMetadataAsync() => SaveMetadataCoreAsync(SelectedVideo, publishStatus: true);
+
+        public Task<VideoMetadataOperationResult?> SaveMetadataForBatchAsync(VideoFileItem targetVideo)
+            => SaveMetadataCoreAsync(targetVideo, publishStatus: false);
+
+        private async Task<VideoMetadataOperationResult?> SaveMetadataCoreAsync(
+            VideoFileItem? targetVideo,
+            bool publishStatus)
         {
-            if (SelectedVideo is null)
+            if (targetVideo is null)
             {
-                return;
+                return null;
             }
 
-            var targetVideo = SelectedVideo;
             await DispatcherHelper.RunOnUIThreadAsync(targetVideo.BeginFileSaveOperation);
             try
             {
                 using var busy = _busyOperations.EnterBusy();
-                _setError(string.Empty, null, null); // Clear message
-                _setSavingStatus(targetVideo, $"{targetVideo.FileName} {LanguageManager.GetString("Status_TagSaving")}");
+                if (publishStatus && SelectedVideo == targetVideo)
+                {
+                    _setError(string.Empty, null, null);
+                    _setSavingStatus(targetVideo, $"{targetVideo.FileName} {LanguageManager.GetString("Status_TagSaving")}");
+                }
 
                 // キャッシュに頼らず、再度ファイルから直接メタデータを読み込む
                 var targetFile = await VideoFileStorageService.GetFileAsync(targetVideo);
@@ -268,11 +277,19 @@ namespace Archivio.ViewModels
                             
                             if (SelectedVideo == targetVideo)
                             {
-                                SetOperationSuccess(targetVideo, LanguageManager.GetString("Msg_NoChanges"));
+                                if (publishStatus)
+                                {
+                                    SetOperationSuccess(targetVideo, LanguageManager.GetString("Msg_NoChanges"));
+                                }
+                                OnPropertyChanged(nameof(HasPendingChanges));
                             }
-                            OnPropertyChanged(nameof(HasPendingChanges));
                         });
-                        return;
+                        return new VideoMetadataOperationResult
+                        {
+                            Succeeded = true,
+                            Message = LanguageManager.GetString("Msg_NoChanges"),
+                            TargetPath = targetVideo.FullPath
+                        };
                     }
 
                     // 変更がある場合、最新のファイル内メタデータを元の値として設定してから保存処理を実行する。
@@ -287,15 +304,25 @@ namespace Archivio.ViewModels
 
                 await DispatcherHelper.RunOnUIThreadAsync(() =>
                 {
+                    if (result.Succeeded)
+                    {
+                        targetVideo.ResetMetadataChangeTracking();
+                    }
+
                     if (SelectedVideo != targetVideo)
                     {
+                        return;
+                    }
+
+                    if (!publishStatus)
+                    {
+                        OnPropertyChanged(nameof(HasPendingChanges));
                         return;
                     }
 
                     if (result.Succeeded)
                     {
                         SetOperationSuccess(targetVideo, DisplayFormatHelper.FormatOperationMessage(result));
-                        targetVideo.ResetMetadataChangeTracking();
                     }
                     else
                     {
@@ -304,19 +331,25 @@ namespace Archivio.ViewModels
 
                     OnPropertyChanged(nameof(HasPendingChanges));
                 });
+                return result;
             }
             catch (Exception ex)
             {
                 AppLogger.Error("メタデータの保存に失敗しました", ex, targetVideo.FullPath);
                 await DispatcherHelper.RunOnUIThreadAsync(() =>
                 {
-                    if (SelectedVideo != targetVideo)
+                    if (publishStatus && SelectedVideo == targetVideo)
                     {
-                        return;
+                        SetOperationError(targetVideo, LanguageManager.GetString("Msg_SaveError", ex.Message), ex, targetVideo.FullPath);
                     }
-
-                    SetOperationError(targetVideo, LanguageManager.GetString("Msg_SaveError", ex.Message), ex, targetVideo.FullPath);
                 });
+                return new VideoMetadataOperationResult
+                {
+                    Succeeded = false,
+                    Message = LanguageManager.GetString("Msg_SaveError", ex.Message),
+                    Details = ex.Message,
+                    TargetPath = targetVideo.FullPath
+                };
             }
             finally
             {
