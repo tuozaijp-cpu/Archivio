@@ -1351,6 +1351,7 @@ namespace Archivio.ViewModels
 
         private async Task<bool> LoadWindowsPropertiesAsync(VideoFileItem item, bool force = false, CancellationToken cancellationToken = default)
         {
+            var metadataRevision = item.MetadataRevision;
             try
             {
                 return await _metadataLoadCoordinator.ExecuteAsync(async ct =>
@@ -1362,8 +1363,7 @@ namespace Archivio.ViewModels
 
                     if (!force && _metadataCache.TryGetValue(item.FullPath, out var cachedMetadata))
                     {
-                        await ApplyMetadataToItemAsync(item, cachedMetadata);
-                        return true;
+                        return await ApplyMetadataToItemAsync(item, cachedMetadata, metadataRevision);
                     }
 
                     var loadResult = await _metadataLoadCoordinator.LoadWithRetryAsync(async token =>
@@ -1372,7 +1372,10 @@ namespace Archivio.ViewModels
                         return await _metadataService.LoadMetadataAsync(file, token);
                     }, ct);
 
-                    await ApplyMetadataToItemAsync(item, loadResult.Metadata);
+                    if (!await ApplyMetadataToItemAsync(item, loadResult.Metadata, metadataRevision))
+                    {
+                        return false;
+                    }
 
                     if (loadResult.TechnicalPropertiesLoaded || loadResult.WindowsPropertiesLoaded)
                     {
@@ -1398,12 +1401,33 @@ namespace Archivio.ViewModels
             }
         }
 
-        private async Task ApplyMetadataToItemAsync(VideoFileItem item, VideoMetadataSnapshot meta)
+        private async Task<bool> ApplyMetadataToItemAsync(
+            VideoFileItem item,
+            VideoMetadataSnapshot meta,
+            long expectedRevision)
         {
+            var applied = false;
             await DispatcherHelper.RunOnUIThreadAsync(() =>
             {
-                ApplyMetadataToItem(item, meta);
+                applied = TryApplyLoadedMetadataToItem(item, meta, expectedRevision);
             });
+            return applied;
+        }
+
+        internal static bool TryApplyLoadedMetadataToItem(
+            VideoFileItem item,
+            VideoMetadataSnapshot meta,
+            long expectedRevision)
+        {
+            if (item.MetadataRevision != expectedRevision
+                || item.IsFileSaveInProgress
+                || item.HasPendingChanges)
+            {
+                return false;
+            }
+
+            ApplyMetadataToItem(item, meta);
+            return true;
         }
 
         /// <summary>
@@ -1435,6 +1459,7 @@ namespace Archivio.ViewModels
             item.ReleaseDateText = DisplayFormatHelper.FormatReleaseDateDisplayText(meta.ReleaseDate);
 
             item.ResetChangeTracking();
+            item.AdvanceMetadataRevision();
         }
 
         public async Task ExportVideosToCsvAsync()

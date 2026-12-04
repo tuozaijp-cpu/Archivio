@@ -19,6 +19,7 @@ internal static class CompatibilityTestCatalog
     {
         new("Metadata unit", "filename template service", MetadataUnitTests.TestMetadataFileNameTemplateService),
         new("Metadata unit", "batch metadata edit service", MetadataUnitTests.TestBatchMetadataEditService),
+        new("Metadata unit", "stale metadata load preserves edits", MetadataUnitTests.TestStaleMetadataLoadDoesNotOverwriteEdits),
         new("Metadata unit", "batch rename planning service", MetadataUnitTests.TestBatchRenamePlanningService),
         new("Metadata unit", "custom editor value conversion", MetadataUnitTests.TestCustomMetadataEditorValueConversion),
         new("Metadata unit", "field format capabilities", MetadataUnitTests.TestMetadataFieldFormatCapabilities),

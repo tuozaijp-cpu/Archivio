@@ -162,6 +162,49 @@ internal static void TestBatchMetadataEditService()
     }
 }
 
+internal static void TestStaleMetadataLoadDoesNotOverwriteEdits()
+{
+    var item = new VideoFileItem("metadata-load-race.mp4") { Title = "Original" };
+    item.ResetChangeTracking();
+    var loadRevision = item.MetadataRevision;
+
+    item.Title = "Batch value";
+    item.MarkCustomMetadataFieldChanged("work.title");
+    var staleMetadata = new VideoMetadataSnapshot { Title = "Old disk value" };
+
+    Assert(!MainPageViewModel.TryApplyLoadedMetadataToItem(item, staleMetadata, loadRevision),
+        "a background metadata load overwrote an unsaved batch edit");
+    Assert(item.Title == "Batch value" && item.DirtyCustomMetadataFieldIds.Contains("work.title"),
+        "the batch edit or its dirty state was lost during a concurrent load");
+
+    item.ResetChangeTracking();
+    loadRevision = item.MetadataRevision;
+    item.AdvanceMetadataRevision();
+    Assert(!MainPageViewModel.TryApplyLoadedMetadataToItem(item, staleMetadata, loadRevision),
+        "a metadata load started before a successful save overwrote the saved value");
+
+    Assert(MainPageViewModel.TryApplyLoadedMetadataToItem(
+            item,
+            new VideoMetadataSnapshot { Title = "Fresh disk value" },
+            item.MetadataRevision),
+        "a current metadata load was not applied");
+    Assert(item.Title == "Fresh disk value", "the current metadata snapshot was not applied");
+
+    item.BeginFileSaveOperation();
+    try
+    {
+        Assert(!MainPageViewModel.TryApplyLoadedMetadataToItem(
+                item,
+                staleMetadata,
+                item.MetadataRevision),
+            "a metadata load overwrote values while the file was being saved");
+    }
+    finally
+    {
+        item.EndFileSaveOperation();
+    }
+}
+
 internal static void TestBatchRenamePlanningService()
 {
     var directory = Path.Combine(TestFixture.Root, "batch-rename-planning");

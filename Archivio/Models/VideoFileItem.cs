@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using Archivio.Helpers;
 using Archivio.ViewModels;
 using Microsoft.UI.Xaml;
@@ -19,6 +20,11 @@ namespace Archivio.Models
         private readonly VideoTechnicalState _technicalState = new();
         private readonly VideoCoverArtState _coverArtState = new();
         private readonly VideoChangeTrackingState _changeTrackingState = new();
+        private long _metadataRevision;
+
+        internal long MetadataRevision => Interlocked.Read(ref _metadataRevision);
+
+        internal void AdvanceMetadataRevision() => Interlocked.Increment(ref _metadataRevision);
 
         public VideoFileInfoState FileInfoState => _fileInfoState;
         public VideoMetadataState MetadataState => _metadataState;

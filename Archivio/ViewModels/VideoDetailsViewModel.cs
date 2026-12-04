@@ -307,6 +307,8 @@ namespace Archivio.ViewModels
                     if (result.Succeeded)
                     {
                         targetVideo.ResetMetadataChangeTracking();
+                        targetVideo.AdvanceMetadataRevision();
+                        targetVideo.IsLoaded = true;
                     }
 
                     if (SelectedVideo != targetVideo)
