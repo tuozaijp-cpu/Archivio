@@ -220,11 +220,26 @@ internal static void TestCoverArtExport()
     {
         var source = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4 };
         var destinationPath = Path.Combine(TestFixture.Root, "exported-cover.png");
+        IoFile.WriteAllBytes(destinationPath, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
         var destination = GetStorageFile(destinationPath, createIfMissing: true);
-        new CoverArtExportService().ExportAsync(destination, source).GetAwaiter().GetResult();
+        var exportService = new CoverArtExportService();
+        exportService.ExportAsync(destination, source).GetAwaiter().GetResult();
 
-        Assert(IoFile.ReadAllBytes(destinationPath).SequenceEqual(source),
+        var exported = IoFile.ReadAllBytes(destinationPath);
+        Assert(exported.Length > 0, "cover art export produced an empty file");
+        Assert(exported.SequenceEqual(source),
             "cover art export did not preserve the original image bytes");
+
+        try
+        {
+            exportService.ExportAsync(destination, []).GetAwaiter().GetResult();
+            throw new InvalidOperationException("empty cover art export was accepted");
+        }
+        catch (ArgumentException)
+        {
+            Assert(IoFile.ReadAllBytes(destinationPath).SequenceEqual(source),
+                "empty cover art export modified the destination");
+        }
     }
 
 internal static void TestCorruptCustomPayload()
