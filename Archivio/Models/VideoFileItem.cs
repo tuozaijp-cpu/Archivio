@@ -181,6 +181,7 @@ namespace Archivio.Models
         {
             _fileInfoState.FullPath = path;
             _fileInfoState.FileName = System.IO.Path.GetFileName(path);
+            ResetChangeTracking();
         }
 
         public string FileName

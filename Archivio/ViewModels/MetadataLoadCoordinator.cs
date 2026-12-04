@@ -44,7 +44,8 @@ internal sealed class MetadataLoadCoordinator
 
     internal async Task<VideoMetadataLoadResult> LoadWithRetryAsync(
         Func<CancellationToken, Task<VideoMetadataLoadResult>> loadMetadataAsync,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool embeddedOnly = false)
     {
         ArgumentNullException.ThrowIfNull(loadMetadataAsync);
 
@@ -52,7 +53,10 @@ internal sealed class MetadataLoadCoordinator
         {
             cancellationToken.ThrowIfCancellationRequested();
             var result = await loadMetadataAsync(cancellationToken);
-            if (result.TechnicalPropertiesLoaded || result.WindowsPropertiesLoaded || attempt == _maxAttempts)
+            if ((embeddedOnly && result.EmbeddedMetadataLoaded)
+                || result.TechnicalPropertiesLoaded
+                || result.WindowsPropertiesLoaded
+                || attempt == _maxAttempts)
             {
                 return result;
             }

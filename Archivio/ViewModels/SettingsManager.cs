@@ -46,7 +46,7 @@ namespace Archivio.ViewModels
         /// <summary>任意の FFprobe 実行ファイル。空欄の場合は PATH 上の ffprobe を試す。</summary>
         public string FfprobePath { get; set; } = string.Empty;
         /// <summary>動画ファイルを一時ファイルへ複製せず、実ファイルへ直接保存する高速保存モード。</summary>
-        public bool UseDirectFileWriteMode { get; set; } = true;
+        public bool UseDirectFileWriteMode { get; set; } = false;
         /// <summary>カスタム項目の定義のみを保持する。作品ごとの値は動画ファイル内に保存する。</summary>
         public List<CustomMetadataFieldDefinition> CustomMetadataFields { get; set; } = new();
     }

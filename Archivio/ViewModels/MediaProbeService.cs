@@ -45,10 +45,22 @@ namespace Archivio.ViewModels
 
         // 0: 未確認、1: 利用可能、-1: 起動不可。FFprobe 非導入環境での失敗プロセス生成を防ぐ。
         private static int _ffprobeAvailability;
-        private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(30);
+        private readonly TimeSpan _probeTimeout;
         // ファイルパスごとに、更新日時とサイズを照合して結果を再利用する。
         private static readonly ConcurrentDictionary<string, ProbeCacheEntry> ProbeResultCache =
             new(StringComparer.OrdinalIgnoreCase);
+
+        public MediaProbeService()
+            : this(DefaultProbeTimeout)
+        {
+        }
+
+        internal MediaProbeService(TimeSpan probeTimeout)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(probeTimeout, TimeSpan.Zero);
+            _probeTimeout = probeTimeout;
+        }
 
         public async Task<MediaProbeResult> ProbeAsync(StorageFile file, CancellationToken cancellationToken = default)
         {
@@ -98,7 +110,7 @@ namespace Archivio.ViewModels
             ProbeResultCache[path] = new ProbeCacheEntry(version, result);
         }
 
-        private static async Task<MediaProbeResult> TryProbeWithFfprobeAsync(string path, CancellationToken cancellationToken)
+        private async Task<MediaProbeResult> TryProbeWithFfprobeAsync(string path, CancellationToken cancellationToken)
         {
             if (System.Threading.Volatile.Read(ref _ffprobeAvailability) < 0)
             {
@@ -133,7 +145,7 @@ namespace Archivio.ViewModels
                 var outputTask = process.StandardOutput.ReadToEndAsync();
                 var errorTask = process.StandardError.ReadToEndAsync();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(ProbeTimeout);
+                timeout.CancelAfter(_probeTimeout);
                 await process.WaitForExitAsync(timeout.Token);
                 var output = await outputTask;
                 var error = await errorTask;
@@ -148,6 +160,19 @@ namespace Archivio.ViewModels
 
                 System.Threading.Interlocked.Exchange(ref _ffprobeAvailability, 1);
                 return ParseFfprobeJson(output);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                if (process is { HasExited: false })
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                }
+
+                AppLogger.Error(
+                    "FFprobe の技術情報取得がタイムアウトしました。Windows APIへフォールバックします",
+                    new TimeoutException($"FFprobe timed out after {_probeTimeout}.", ex),
+                    path);
+                return new MediaProbeResult();
             }
             catch (OperationCanceledException)
             {

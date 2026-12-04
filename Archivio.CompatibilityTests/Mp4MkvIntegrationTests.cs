@@ -303,6 +303,26 @@ internal static void TestTechnicalStreams()
         finally { Environment.SetEnvironmentVariable("FFPROBE_PATH", previous); }
     }
 
+internal static void TestProbeTimeoutFallsBackToWindows()
+    {
+        var previous = Environment.GetEnvironmentVariable("FFPROBE_PATH");
+        Environment.SetEnvironmentVariable("FFPROBE_PATH", "ffprobe");
+        MediaProbeService.ClearCache();
+        try
+        {
+            var result = new MediaProbeService(TimeSpan.Zero)
+                .ProbeAsync(GetStorageFile(Path.Combine(TestFixture.Root, "sample.mkv")))
+                .GetAwaiter()
+                .GetResult();
+            Assert(!result.UsedFfprobe, "a timed-out FFprobe result was incorrectly accepted");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FFPROBE_PATH", previous);
+            MediaProbeService.ClearCache();
+        }
+    }
+
 internal static void TestContainerRoundTrip(string fixtureName)
     {
         var path = CopyFixture(fixtureName);

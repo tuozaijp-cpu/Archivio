@@ -27,6 +27,7 @@ namespace Archivio.ViewModels
         public VideoMetadataSnapshot Metadata { get; init; } = new();
         public TagLibTechnicalProperties TechnicalProperties { get; init; } = new();
         public string? ArchivioMetadataError { get; init; }
+        public bool EmbeddedMetadataLoaded { get; init; }
     }
 
     internal interface IEmbeddedVideoMetadataStore
@@ -71,7 +72,8 @@ namespace Archivio.ViewModels
                     {
                         Metadata = snapshot,
                         TechnicalProperties = technicalProperties,
-                        ArchivioMetadataError = archivioResult.Error
+                        ArchivioMetadataError = archivioResult.Error,
+                        EmbeddedMetadataLoaded = true
                     };
                 }
                 catch (Exception ex)

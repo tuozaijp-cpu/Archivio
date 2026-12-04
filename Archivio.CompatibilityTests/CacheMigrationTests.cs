@@ -106,6 +106,30 @@ internal static void TestMetadataLoadCoordinator()
         Assert(attempts == 2 && loaded.WindowsPropertiesLoaded, "metadata coordinator did not retry until properties loaded");
 
         attempts = 0;
+        loaded = coordinator.ExecuteAsync(ct => coordinator.LoadWithRetryAsync(_ =>
+        {
+            attempts++;
+            return Task.FromResult(new VideoMetadataLoadResult
+            {
+                EmbeddedMetadataLoaded = true
+            });
+        }, ct, embeddedOnly: true)).GetAwaiter().GetResult();
+        Assert(attempts == 1 && loaded.EmbeddedMetadataLoaded, "metadata coordinator did not stop after embedded tags loaded");
+
+        attempts = 0;
+        loaded = coordinator.ExecuteAsync(ct => coordinator.LoadWithRetryAsync(_ =>
+        {
+            attempts++;
+            return Task.FromResult(new VideoMetadataLoadResult
+            {
+                EmbeddedMetadataLoaded = true,
+                TechnicalPropertiesLoaded = attempts == 2
+            });
+        }, ct)).GetAwaiter().GetResult();
+        Assert(attempts == 2 && loaded.TechnicalPropertiesLoaded,
+            "full metadata loading stopped retrying after embedded tags loaded");
+
+        attempts = 0;
         coordinator.ExecuteAsync(ct => coordinator.LoadWithRetryAsync(_ =>
         {
             attempts++;
@@ -153,6 +177,144 @@ internal static void TestMetadataLoadCoordinator()
         }));
         Task.WhenAll(concurrentLoads).GetAwaiter().GetResult();
         Assert(maximumConcurrency == 2, "metadata coordinator did not enforce the configured shared concurrency limit");
+    }
+
+internal static void TestDirectFileWriteDefault()
+    {
+        Assert(!new AppSettings().UseDirectFileWriteMode,
+            "a fresh settings object enabled direct writes without explicit confirmation");
+
+        var optedIn = JsonSerializer.Deserialize<AppSettings>("""{"UseDirectFileWriteMode":true}""");
+        Assert(optedIn?.UseDirectFileWriteMode == true,
+            "an existing explicit direct-write preference was not preserved");
+    }
+
+internal static void TestClearCacheFailureIsReported()
+    {
+        var folderPath = Path.Combine(TestFixture.Root, $"cache-clear-{Guid.NewGuid():N}");
+        var cachePath = MetadataCacheManager.GetCacheFilePath(folderPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+        IoFile.WriteAllText(cachePath, "{}");
+
+        var failureObserved = false;
+        try
+        {
+            using (new FileStream(cachePath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                try
+                {
+                    MetadataCacheManager.ClearCacheForFolderAsync(folderPath).GetAwaiter().GetResult();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    failureObserved = true;
+                }
+            }
+
+            Assert(failureObserved, "cache deletion failure was swallowed");
+        }
+        finally
+        {
+            if (IoFile.Exists(cachePath))
+            {
+                IoFile.Delete(cachePath);
+            }
+        }
+    }
+
+internal static void TestEmbeddedTagsSurviveTechnicalLoadTimeout()
+    {
+        var path = Path.Combine(TestFixture.Root, "metadata-load-timeout.mp4");
+        IoFile.WriteAllBytes(path, []);
+        var file = GetStorageFile(path);
+        var metadata = new VideoMetadataSnapshot { Title = "Embedded title" };
+        var technicalService = new CancelledTechnicalMetadataService();
+        var metadataService = new VideoMetadataService(
+            technicalService,
+            new EmbeddedMetadataStoreStub(metadata, new TagLibTechnicalProperties
+            {
+                Duration = TimeSpan.FromSeconds(75)
+            }));
+
+        var embeddedOnlyResult = metadataService.LoadEmbeddedMetadataAsync(file).GetAwaiter().GetResult();
+        Assert(embeddedOnlyResult.Metadata.Title == "Embedded title"
+            && embeddedOnlyResult.Metadata.Duration == "1:15"
+            && technicalService.CallCount == 0,
+            "embedded-only loading waited for technical metadata or omitted TagLib properties");
+        var listItem = new VideoFileItem(path);
+        Assert(!listItem.HasPendingChanges, "a newly enumerated list item started with pending metadata changes");
+        Assert(MainPageViewModel.TryApplyLoadedMetadataToItem(
+                listItem,
+                embeddedOnlyResult.Metadata,
+                listItem.MetadataRevision)
+            && listItem.Title == "Embedded title",
+            "a newly enumerated list item rejected embedded tags as stale or pending changes");
+
+        var result = metadataService.LoadMetadataAsync(file).GetAwaiter().GetResult();
+        Assert(result.EmbeddedMetadataLoaded && result.Metadata.Title == "Embedded title",
+            "technical metadata cancellation discarded embedded tags");
+
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var callerCancellationObserved = false;
+        try
+        {
+            metadataService.LoadMetadataAsync(file, cancellation.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            callerCancellationObserved = true;
+        }
+        Assert(callerCancellationObserved, "caller cancellation was swallowed while preserving embedded tags");
+        Assert(technicalService.CallCount == 2, "full metadata loading did not invoke the technical metadata service");
+    }
+
+    private sealed class CancelledTechnicalMetadataService : IVideoTechnicalMetadataService
+    {
+        public int CallCount { get; private set; }
+
+        public Task<TechnicalMetadataLoadResult> LoadAsync(
+            StorageFile file,
+            VideoMetadataSnapshot snapshot,
+            TagLibTechnicalProperties tagLibProperties,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return Task.FromException<TechnicalMetadataLoadResult>(new OperationCanceledException());
+        }
+    }
+
+    private sealed class EmbeddedMetadataStoreStub(
+        VideoMetadataSnapshot metadata,
+        TagLibTechnicalProperties technicalProperties) : IEmbeddedVideoMetadataStore
+    {
+        public Task<EmbeddedVideoMetadataLoadResult> LoadAsync(StorageFile file)
+        {
+            return Task.FromResult(new EmbeddedVideoMetadataLoadResult
+            {
+                Metadata = metadata,
+                TechnicalProperties = technicalProperties,
+                EmbeddedMetadataLoaded = true
+            });
+        }
+
+        public Task<VideoMetadataOperationResult> SaveAsync(
+            StorageFile file,
+            VideoMetadataSnapshot metadata,
+            VideoMetadataSnapshot? originalMetadata,
+            IEnumerable<string> changedProperties)
+            => throw new NotImplementedException();
+
+        public Task<IReadOnlyList<CoverArtImageData>> LoadCoverArtImagesAsync(StorageFile file)
+            => throw new NotImplementedException();
+
+        public Task<CoverArtImageData?> LoadThumbnailImageAsync(StorageFile file, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
+
+        public Task<VideoMetadataOperationResult> SaveCoverArtAsync(
+            StorageFile file,
+            IEnumerable<CoverArtImageData> coverArtImages)
+            => throw new NotImplementedException();
     }
 
 internal static void TestLegacyMigration()

@@ -355,7 +355,7 @@ namespace Archivio.ViewModels
             }
         }
 
-        private static void ApplyTagLibProperties(VideoMetadataSnapshot snapshot, TagLibTechnicalProperties properties)
+        internal static void ApplyTagLibProperties(VideoMetadataSnapshot snapshot, TagLibTechnicalProperties properties)
         {
             if (properties.Duration is { } duration)
             {

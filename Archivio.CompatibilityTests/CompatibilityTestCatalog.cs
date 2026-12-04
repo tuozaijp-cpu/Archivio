@@ -39,6 +39,7 @@ internal static class CompatibilityTestCatalog
         new("MP4/MKV integration", "corrupt custom payload keeps standard tags", Mp4MkvIntegrationTests.TestCorruptCustomPayload, true),
         new("MP4/MKV integration", "typed metadata save errors", Mp4MkvIntegrationTests.TestTypedMetadataSaveErrors, true),
         new("MP4/MKV integration", "technical streams", Mp4MkvIntegrationTests.TestTechnicalStreams, true),
+        new("MP4/MKV integration", "FFprobe timeout falls back to Windows properties", Mp4MkvIntegrationTests.TestProbeTimeoutFallsBackToWindows, true),
 
         new("Read-only formats", "other format refuses writes", ReadOnlyFormatTests.TestOtherFormatReadOnly, true),
 
@@ -49,6 +50,9 @@ internal static class CompatibilityTestCatalog
         new("Cache/settings migration", "thumbnail cache capacity and LRU", CacheMigrationTests.TestThumbnailCacheCapacityAndLru),
         new("Cache/settings migration", "thumbnail cache mutations", CacheMigrationTests.TestThumbnailCacheMutation),
         new("Cache/settings migration", "metadata loading retries and cancellation", CacheMigrationTests.TestMetadataLoadCoordinator),
+        new("Cache/settings migration", "direct file write requires opt-in", CacheMigrationTests.TestDirectFileWriteDefault),
+        new("Cache/settings migration", "cache deletion failures are reported", CacheMigrationTests.TestClearCacheFailureIsReported),
+        new("Cache/settings migration", "embedded tags survive technical timeout", CacheMigrationTests.TestEmbeddedTagsSurviveTechnicalLoadTimeout),
         new("Cache/settings migration", "legacy settings and snapshot migration", CacheMigrationTests.TestLegacyMigration),
         new("Cache/settings migration", "display visibility and order settings", CacheMigrationTests.TestDisplaySettings),
         new("Cache/settings migration", "unknown field IDs", CacheMigrationTests.TestUnknownFieldIds),

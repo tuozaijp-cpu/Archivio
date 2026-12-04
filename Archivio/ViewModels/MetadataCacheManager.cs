@@ -264,6 +264,7 @@ namespace Archivio.ViewModels
             catch (Exception ex)
             {
                 AppLogger.Error("キャッシュファイルの削除に失敗しました", ex, folderPath);
+                throw;
             }
             finally
             {

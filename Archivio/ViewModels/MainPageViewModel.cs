@@ -872,7 +872,10 @@ namespace Archivio.ViewModels
 
                     try
                     {
-                        var loaded = await LoadWindowsPropertiesAsync(item, cancellationToken: ct);
+                        var loaded = await LoadWindowsPropertiesAsync(
+                            item,
+                            cancellationToken: ct,
+                            embeddedOnly: true);
 
                         if (!loaded || Videos != items)
                         {
@@ -1349,7 +1352,11 @@ namespace Archivio.ViewModels
             }
         }
 
-        private async Task<bool> LoadWindowsPropertiesAsync(VideoFileItem item, bool force = false, CancellationToken cancellationToken = default)
+        private async Task<bool> LoadWindowsPropertiesAsync(
+            VideoFileItem item,
+            bool force = false,
+            CancellationToken cancellationToken = default,
+            bool embeddedOnly = false)
         {
             var metadataRevision = item.MetadataRevision;
             try
@@ -1369,15 +1376,19 @@ namespace Archivio.ViewModels
                     var loadResult = await _metadataLoadCoordinator.LoadWithRetryAsync(async token =>
                     {
                         var file = await VideoFileStorageService.GetFileAsync(item);
-                        return await _metadataService.LoadMetadataAsync(file, token);
-                    }, ct);
+                        return embeddedOnly
+                            ? await _metadataService.LoadEmbeddedMetadataAsync(file, token)
+                            : await _metadataService.LoadMetadataAsync(file, token);
+                    }, ct, embeddedOnly);
 
                     if (!await ApplyMetadataToItemAsync(item, loadResult.Metadata, metadataRevision))
                     {
                         return false;
                     }
 
-                    if (loadResult.TechnicalPropertiesLoaded || loadResult.WindowsPropertiesLoaded)
+                    if (loadResult.EmbeddedMetadataLoaded
+                        || loadResult.TechnicalPropertiesLoaded
+                        || loadResult.WindowsPropertiesLoaded)
                     {
                         _metadataCache[item.FullPath] = loadResult.Metadata;
                         return true;

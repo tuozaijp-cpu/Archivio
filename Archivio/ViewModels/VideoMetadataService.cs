@@ -32,6 +32,7 @@ namespace Archivio.ViewModels
     public interface IVideoMetadataService
     {
         Task<VideoMetadataLoadResult> LoadMetadataAsync(StorageFile file, CancellationToken cancellationToken = default);
+        Task<VideoMetadataLoadResult> LoadEmbeddedMetadataAsync(StorageFile file, CancellationToken cancellationToken = default);
         Task<VideoMetadataOperationResult> SaveMetadataAsync(StorageFile file, VideoMetadataSnapshot metadata, VideoMetadataSnapshot? originalMetadata, IEnumerable<string> changedProperties);
         Task<IReadOnlyList<CoverArtImageData>> LoadCoverArtImagesAsync(StorageFile file);
         Task<CoverArtImageData?> LoadThumbnailImageAsync(StorageFile file, CancellationToken cancellationToken = default);
@@ -73,6 +74,7 @@ namespace Archivio.ViewModels
         public VideoMetadataSnapshot Metadata { get; init; } = new();
         public VideoTechnicalInfo TechnicalInfo { get; init; } = new();
         public string? ArchivioMetadataError { get; init; }
+        public bool EmbeddedMetadataLoaded { get; init; }
         public bool WindowsPropertiesLoaded { get; init; }
         /// <summary>FFprobe、Windows API、Shell のいずれかから技術情報を取得できたか。</summary>
         public bool TechnicalPropertiesLoaded { get; init; }
@@ -143,19 +145,55 @@ namespace Archivio.ViewModels
         public async Task<VideoMetadataLoadResult> LoadMetadataAsync(StorageFile file, CancellationToken cancellationToken = default)
         {
             var embeddedResult = await _embeddedMetadataStore.LoadAsync(file);
-            var technicalResult = await _technicalMetadataService.LoadAsync(
-                file,
-                embeddedResult.Metadata,
-                embeddedResult.TechnicalProperties,
-                cancellationToken);
+            TechnicalMetadataLoadResult technicalResult;
+            try
+            {
+                technicalResult = await _technicalMetadataService.LoadAsync(
+                    file,
+                    embeddedResult.Metadata,
+                    embeddedResult.TechnicalProperties,
+                    cancellationToken);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                AppLogger.Error("技術情報の取得が中断されたため、埋め込みタグのみ表示します", ex, file.Path);
+                return new VideoMetadataLoadResult
+                {
+                    Metadata = embeddedResult.Metadata,
+                    TechnicalInfo = embeddedResult.Metadata.TechnicalInfo,
+                    ArchivioMetadataError = embeddedResult.ArchivioMetadataError,
+                    EmbeddedMetadataLoaded = embeddedResult.EmbeddedMetadataLoaded
+                };
+            }
+
             return new VideoMetadataLoadResult
             {
                 Metadata = embeddedResult.Metadata,
                 TechnicalInfo = technicalResult.TechnicalInfo,
                 ArchivioMetadataError = embeddedResult.ArchivioMetadataError,
+                EmbeddedMetadataLoaded = embeddedResult.EmbeddedMetadataLoaded,
                 WindowsPropertiesLoaded = technicalResult.WindowsPropertiesLoaded,
                 TechnicalPropertiesLoaded = technicalResult.TechnicalPropertiesLoaded,
                 WindowsPropertyErrors = technicalResult.WindowsPropertyErrors
+            };
+        }
+
+        public async Task<VideoMetadataLoadResult> LoadEmbeddedMetadataAsync(
+            StorageFile file,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var embeddedResult = await _embeddedMetadataStore.LoadAsync(file);
+            cancellationToken.ThrowIfCancellationRequested();
+            VideoTechnicalMetadataService.ApplyTagLibProperties(
+                embeddedResult.Metadata,
+                embeddedResult.TechnicalProperties);
+            return new VideoMetadataLoadResult
+            {
+                Metadata = embeddedResult.Metadata,
+                TechnicalInfo = embeddedResult.Metadata.TechnicalInfo,
+                ArchivioMetadataError = embeddedResult.ArchivioMetadataError,
+                EmbeddedMetadataLoaded = embeddedResult.EmbeddedMetadataLoaded
             };
         }
 
