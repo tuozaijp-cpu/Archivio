@@ -21,6 +21,16 @@ internal static class FfmpegIntegrationTests
 {
 internal static void TestFfmpegMediaService()
     {
+        Assert(
+            FfmpegMediaService.CaptureFrameTimeout == TimeSpan.FromSeconds(60),
+            "frame capture timeout was not doubled");
+        Assert(
+            FfmpegMediaService.ThumbnailSheetTimeout == TimeSpan.FromMinutes(4),
+            "thumbnail sheet timeout was not doubled");
+        Assert(
+            VideoFileOperationsService.RemuxTimeout == TimeSpan.FromMinutes(20),
+            "re-mux timeout was not doubled");
+
         var executableDirectory = Path.Combine(TestFixture.Root, "ffmpeg-tools");
         Directory.CreateDirectory(executableDirectory);
         var ffmpegPath = Path.Combine(executableDirectory, "ffmpeg.exe");

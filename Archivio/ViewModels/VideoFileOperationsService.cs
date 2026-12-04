@@ -15,7 +15,7 @@ namespace Archivio.ViewModels
 
     internal sealed class VideoFileOperationsService : IVideoFileOperationsService
     {
-        internal static readonly TimeSpan RemuxTimeout = TimeSpan.FromMinutes(10);
+        internal static readonly TimeSpan RemuxTimeout = TimeSpan.FromMinutes(20);
 
         public async Task RenameAsync(StorageFile file, string newName)
         {

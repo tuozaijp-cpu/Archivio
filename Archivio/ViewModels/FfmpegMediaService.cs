@@ -6,8 +6,8 @@ namespace Archivio.ViewModels;
 internal sealed class FfmpegMediaService
 {
     internal static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromSeconds(5);
-    internal static readonly TimeSpan CaptureFrameTimeout = TimeSpan.FromSeconds(30);
-    internal static readonly TimeSpan ThumbnailSheetTimeout = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan CaptureFrameTimeout = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan ThumbnailSheetTimeout = TimeSpan.FromMinutes(4);
 
     public async Task<string?> FindFfmpegAsync(
         string? configuredFfprobe,
