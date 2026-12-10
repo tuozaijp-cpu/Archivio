@@ -45,6 +45,9 @@ internal static void TestFfmpegMediaService()
             FfmpegMediaService.FindFfmpegInConfiguredPaths(ffprobePath, null) == ffmpegPath,
             "ffmpeg sibling to configured ffprobe was not found");
         Assert(
+            MediaProbeService.FindFfprobeInPath(executableDirectory) == ffprobePath,
+            "ffprobe executable was not resolved to an absolute PATH entry");
+        Assert(
             FfmpegMediaService.FindFfmpegInConfiguredPaths(null, executableDirectory) == ffmpegPath,
             "ffmpeg executable in PATH was not found");
 

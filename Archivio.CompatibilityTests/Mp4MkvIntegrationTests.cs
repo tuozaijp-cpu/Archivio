@@ -295,10 +295,56 @@ internal static void TestTechnicalStreams()
         Environment.SetEnvironmentVariable("FFPROBE_PATH", "ffprobe");
         try
         {
-            var result = new MediaProbeService().ProbeAsync(GetStorageFile(Path.Combine(TestFixture.Root, "sample.mkv"))).GetAwaiter().GetResult();
+            var samplePath = Path.Combine(TestFixture.Root, "sample.mkv");
+            var result = new MediaProbeService().ProbeAsync(GetStorageFile(samplePath)).GetAwaiter().GetResult();
             Assert(result.UsedFfprobe, "FFprobe was not used");
             Assert(result.Technical.AudioStreams.Count == 2, $"expected two audio streams, got {result.Technical.AudioStreams.Count}");
             Assert(result.Technical.VideoStreams.Count == 1, "video stream missing");
+
+            using var fallbackProcess = Process.Start(
+                MediaProbeService.BuildFfprobeStartInfo("ffprobe", samplePath, includeTags: false))
+                ?? throw new InvalidOperationException("FFprobe fallback process did not start");
+            var fallbackOutputTask = fallbackProcess.StandardOutput.ReadToEndAsync();
+            var fallbackErrorTask = fallbackProcess.StandardError.ReadToEndAsync();
+            if (!fallbackProcess.WaitForExit(15_000))
+            {
+                fallbackProcess.Kill(entireProcessTree: true);
+                fallbackProcess.WaitForExit();
+                throw new InvalidOperationException("FFprobe fallback process timed out");
+            }
+
+            var fallbackOutput = fallbackOutputTask.GetAwaiter().GetResult();
+            var fallbackError = fallbackErrorTask.GetAwaiter().GetResult();
+            Assert(fallbackProcess.ExitCode == 0, $"FFprobe fallback failed: {fallbackError}");
+
+            var fallbackResult = MediaProbeService.ParseFfprobeJson(fallbackOutput);
+            Assert(fallbackResult.FrameRate is > 0 && fallbackResult.VideoBitrate is > 0,
+                "FFprobe fallback omitted frame rate or video bitrate");
+            Assert(!string.IsNullOrWhiteSpace(fallbackResult.VideoCodec)
+                && !string.IsNullOrWhiteSpace(fallbackResult.AudioCodec),
+                "FFprobe fallback omitted video or audio codec");
+            Assert(fallbackResult.Technical.AudioStreams.Count == 2,
+                "FFprobe fallback did not preserve audio streams");
+
+            var metadata = new VideoMetadataService()
+                .LoadMetadataAsync(GetStorageFile(samplePath))
+                .GetAwaiter()
+                .GetResult()
+                .Metadata;
+            Assert(!string.IsNullOrWhiteSpace(metadata.FrameRate)
+                && !string.IsNullOrWhiteSpace(metadata.VideoBitrate)
+                && !string.IsNullOrWhiteSpace(metadata.VideoCompression)
+                && !string.IsNullOrWhiteSpace(metadata.AudioFormat),
+                "FFprobe technical fields did not reach the list/detail metadata snapshot");
+
+            var item = new VideoFileItem(samplePath);
+            Assert(MainPageViewModel.TryApplyLoadedMetadataToItem(item, metadata, item.MetadataRevision),
+                "technical metadata was not applied to the displayed video item");
+            Assert(!string.IsNullOrWhiteSpace(item.FrameRate)
+                && !string.IsNullOrWhiteSpace(item.VideoBitrate)
+                && !string.IsNullOrWhiteSpace(item.VideoCompression)
+                && !string.IsNullOrWhiteSpace(item.AudioFormat),
+                "technical fields remained empty on the displayed video item");
         }
         finally { Environment.SetEnvironmentVariable("FFPROBE_PATH", previous); }
     }

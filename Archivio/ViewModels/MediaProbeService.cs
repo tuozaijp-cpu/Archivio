@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -121,45 +122,52 @@ namespace Archivio.ViewModels
             try
             {
                 var executable = GetFfprobeExecutable();
-                var startInfo = new ProcessStartInfo(executable)
+                for (var includeTags = true; ; includeTags = false)
                 {
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                };
-                startInfo.ArgumentList.Add("-v");
-                startInfo.ArgumentList.Add("error");
-                startInfo.ArgumentList.Add("-show_format");
-                startInfo.ArgumentList.Add("-show_streams");
-                startInfo.ArgumentList.Add("-of");
-                startInfo.ArgumentList.Add("json");
-                startInfo.ArgumentList.Add(path);
-
-                process = Process.Start(startInfo);
-                if (process is null)
-                {
-                    return new MediaProbeResult();
-                }
-
-                var outputTask = process.StandardOutput.ReadToEndAsync();
-                var errorTask = process.StandardError.ReadToEndAsync();
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(_probeTimeout);
-                await process.WaitForExitAsync(timeout.Token);
-                var output = await outputTask;
-                var error = await errorTask;
-                if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
-                {
-                    if (!string.IsNullOrWhiteSpace(error))
+                    process = Process.Start(BuildFfprobeStartInfo(executable, path, includeTags));
+                    if (process is null)
                     {
-                        AppLogger.Error("FFprobe による技術情報の取得に失敗しました", new InvalidOperationException(error), path);
+                        return new MediaProbeResult();
                     }
-                    return new MediaProbeResult();
-                }
 
-                System.Threading.Interlocked.Exchange(ref _ffprobeAvailability, 1);
-                return ParseFfprobeJson(output);
+                    var outputTask = process.StandardOutput.ReadToEndAsync();
+                    var errorTask = process.StandardError.ReadToEndAsync();
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    timeout.CancelAfter(_probeTimeout);
+                    await process.WaitForExitAsync(timeout.Token);
+                    var exitCode = process.ExitCode;
+                    var output = await outputTask;
+                    var error = await errorTask;
+                    process.Dispose();
+                    process = null;
+
+                    if (exitCode != 0 || string.IsNullOrWhiteSpace(output))
+                    {
+                        if (!string.IsNullOrWhiteSpace(error))
+                        {
+                            AppLogger.Error("FFprobe による技術情報の取得に失敗しました", new InvalidOperationException(error), path);
+                        }
+                        return new MediaProbeResult();
+                    }
+
+                    System.Threading.Interlocked.Exchange(ref _ffprobeAvailability, 1);
+                    try
+                    {
+                        var result = ParseFfprobeJson(output, out var repairedJson);
+                        if (repairedJson)
+                        {
+                            AppLogger.Info("FFprobe JSON の不正な文字を補正して技術情報を取得しました", path);
+                        }
+
+                        return result;
+                    }
+                    catch (JsonException) when (includeTags)
+                    {
+                        AppLogger.Info(
+                            $"FFprobe JSON の解析に失敗したため、タグを除外して再取得します。実行ファイル: {executable}",
+                            path);
+                    }
+                }
             }
             catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
@@ -200,21 +208,85 @@ namespace Archivio.ViewModels
             }
         }
 
+        internal static ProcessStartInfo BuildFfprobeStartInfo(string executable, string path, bool includeTags)
+        {
+            var startInfo = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                CreateNoWindow = true
+            };
+            startInfo.ArgumentList.Add("-v");
+            startInfo.ArgumentList.Add("error");
+            if (!includeTags)
+            {
+                startInfo.ArgumentList.Add("-show_entries");
+                startInfo.ArgumentList.Add(
+                    "format=duration,bit_rate:stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,bit_rate,sample_rate");
+            }
+
+            startInfo.ArgumentList.Add("-show_format");
+            startInfo.ArgumentList.Add("-show_streams");
+            startInfo.ArgumentList.Add("-of");
+            startInfo.ArgumentList.Add("json");
+            startInfo.ArgumentList.Add(path);
+            return startInfo;
+        }
+
         private static string GetFfprobeExecutable()
         {
             var environmentPath = Environment.GetEnvironmentVariable("FFPROBE_PATH");
             if (!string.IsNullOrWhiteSpace(environmentPath))
             {
-                return environmentPath;
+                return NormalizeExecutablePath(environmentPath);
             }
 
             var configuredPath = SettingsManager.LoadSettings().FfprobePath;
-            return string.IsNullOrWhiteSpace(configuredPath) ? "ffprobe" : configuredPath;
+            if (!string.IsNullOrWhiteSpace(configuredPath))
+            {
+                return NormalizeExecutablePath(configuredPath);
+            }
+
+            return FindFfprobeInPath(Environment.GetEnvironmentVariable("PATH")) ?? "ffprobe";
         }
 
-        private static MediaProbeResult ParseFfprobeJson(string json)
+        private static string NormalizeExecutablePath(string path)
         {
-            using var document = JsonDocument.Parse(json);
+            var trimmedPath = path.Trim().Trim('"');
+            return File.Exists(trimmedPath) ? Path.GetFullPath(trimmedPath) : trimmedPath;
+        }
+
+        internal static string? FindFfprobeInPath(string? pathEnvironment)
+        {
+            foreach (var directory in (pathEnvironment ?? string.Empty)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                try
+                {
+                    var candidate = Path.Combine(directory.Trim('"'), "ffprobe.exe");
+                    if (File.Exists(candidate))
+                    {
+                        return Path.GetFullPath(candidate);
+                    }
+                }
+                catch (ArgumentException)
+                {
+                    // Skip malformed PATH entries.
+                }
+            }
+
+            return null;
+        }
+
+        internal static MediaProbeResult ParseFfprobeJson(string json) =>
+            ParseFfprobeJson(json, out _);
+
+        private static MediaProbeResult ParseFfprobeJson(string json, out bool repaired)
+        {
+            using var document = ParseFfprobeDocument(json, out repaired);
             var root = document.RootElement;
             var format = root.TryGetProperty("format", out var formatElement) ? formatElement : default;
             var streams = root.TryGetProperty("streams", out var streamsElement) && streamsElement.ValueKind == JsonValueKind.Array
@@ -238,6 +310,69 @@ namespace Archivio.ViewModels
                 AudioCodec = GetString(audio, "codec_long_name") ?? GetString(audio, "codec_name") ?? string.Empty,
                 Technical = technical
             };
+        }
+
+        private static JsonDocument ParseFfprobeDocument(string json, out bool repaired)
+        {
+            try
+            {
+                repaired = false;
+                return JsonDocument.Parse(json);
+            }
+            catch (JsonException)
+            {
+                var safeJson = RepairInvalidJsonStringCharacters(json, out repaired);
+                if (!repaired)
+                {
+                    throw;
+                }
+
+                return JsonDocument.Parse(safeJson);
+            }
+        }
+
+        private static string RepairInvalidJsonStringCharacters(string json, out bool repaired)
+        {
+            repaired = false;
+            var builder = new StringBuilder(json.Length);
+            var inString = false;
+
+            for (var index = 0; index < json.Length; index++)
+            {
+                var current = json[index];
+                if (inString && current == '\\')
+                {
+                    if (index + 1 < json.Length && json[index + 1] is '"' or '\\' or '/' or 'b' or 'f' or 'n' or 'r' or 't' or 'u')
+                    {
+                        builder.Append(current).Append(json[++index]);
+                    }
+                    else
+                    {
+                        builder.Append("\\\\");
+                        repaired = true;
+                    }
+
+                    continue;
+                }
+
+                if (current == '"')
+                {
+                    inString = !inString;
+                    builder.Append(current);
+                    continue;
+                }
+
+                if (inString && current < ' ')
+                {
+                    builder.Append("\\u").Append(((int)current).ToString("x4", CultureInfo.InvariantCulture));
+                    repaired = true;
+                    continue;
+                }
+
+                builder.Append(current);
+            }
+
+            return repaired ? builder.ToString() : json;
         }
 
         private static VideoTechnicalInfo ParseTechnicalInfo(JsonElement format, JsonElement[] streams)

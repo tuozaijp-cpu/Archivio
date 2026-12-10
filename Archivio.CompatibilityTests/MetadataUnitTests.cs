@@ -19,6 +19,46 @@ namespace Archivio.CompatibilityTests;
 
 internal static class MetadataUnitTests
 {
+    internal static void TestFfprobeMalformedJsonStrings()
+    {
+        const string validJson = """
+            {"format":{"duration":"1.0","bit_rate":"1000000"},"streams":[
+            {"codec_type":"video","codec_name":"h264","codec_long_name":"H.264","avg_frame_rate":"24/1","bit_rate":"800000","tags":{"title":"Bad [tag]"}},
+            {"codec_type":"audio","codec_name":"aac","codec_long_name":"AAC"}
+            ]}
+            """;
+        var malformedJson = validJson.Replace("Bad [tag]", "Bad \\[tag]\rtitle", StringComparison.Ordinal);
+
+        var result = MediaProbeService.ParseFfprobeJson(malformedJson);
+
+        Assert(result.UsedFfprobe, "repaired FFprobe result was not marked as FFprobe data");
+        Assert(result.FrameRate == 24 && result.VideoBitrate == 800000, "video technical fields were lost while repairing FFprobe JSON");
+        Assert(result.VideoCodec == "H.264" && result.AudioCodec == "AAC", "codec fields were lost while repairing FFprobe JSON");
+        Assert(result.Technical.PrimaryVideo?.TrackName == "Bad \\[tag]\rtitle", "malformed tag characters were not preserved");
+    }
+
+    internal static void TestCachedItemWithoutTechnicalInfoNeedsRefresh()
+    {
+        var item = new VideoFileItem("cached-video.mp4") { IsLoaded = true };
+        Assert(MainPageViewModel.NeedsTechnicalMetadataRefresh(item),
+            "cached item with no technical streams was treated as complete");
+
+        item.FrameRate = "24";
+        item.VideoBitrate = "800 kbps";
+        item.VideoCompression = "H.264";
+        item.SetTechnicalInfo(new VideoTechnicalInfo
+        {
+            VideoStreams = [new VideoStreamInfo { Codec = "h264" }],
+            AudioStreams = [new AudioStreamInfo { Codec = "aac" }]
+        });
+        Assert(MainPageViewModel.NeedsTechnicalMetadataRefresh(item),
+            "cached item with an audio stream but no audio codec was treated as complete");
+
+        item.AudioFormat = "AAC";
+        Assert(!MainPageViewModel.NeedsTechnicalMetadataRefresh(item),
+            "item with complete displayed technical metadata was scheduled for another refresh");
+    }
+
 internal static void TestMetadataFieldFormatCapabilities()
     {
         Assert(!MetadataFieldCatalog.ListFields.Any(field => field.Id == "file.status"), "status column is still available");

@@ -17,6 +17,8 @@ internal static class CompatibilityTestCatalog
 {
     internal static IReadOnlyList<CompatibilityTestCase> All { get; } = new List<CompatibilityTestCase>
     {
+        new("Metadata unit", "FFprobe malformed JSON strings", MetadataUnitTests.TestFfprobeMalformedJsonStrings),
+        new("Metadata unit", "cached technical metadata refresh", MetadataUnitTests.TestCachedItemWithoutTechnicalInfoNeedsRefresh),
         new("Metadata unit", "filename template service", MetadataUnitTests.TestMetadataFileNameTemplateService),
         new("Metadata unit", "batch metadata edit service", MetadataUnitTests.TestBatchMetadataEditService),
         new("Metadata unit", "stale metadata load preserves edits", MetadataUnitTests.TestStaleMetadataLoadDoesNotOverwriteEdits),

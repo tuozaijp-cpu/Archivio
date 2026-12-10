@@ -865,7 +865,7 @@ namespace Archivio.ViewModels
             {
                 await Parallel.ForEachAsync(items, options, async (item, ct) =>
                 {
-                    if (Videos != items || item.IsLoaded)
+                    if (Videos != items || !NeedsTechnicalMetadataRefresh(item))
                     {
                         return;
                     }
@@ -874,8 +874,8 @@ namespace Archivio.ViewModels
                     {
                         var loaded = await LoadWindowsPropertiesAsync(
                             item,
-                            cancellationToken: ct,
-                            embeddedOnly: true);
+                            force: true,
+                            cancellationToken: ct);
 
                         if (!loaded || Videos != items)
                         {
@@ -901,6 +901,14 @@ namespace Archivio.ViewModels
             catch (OperationCanceledException)
             {
             }
+        }
+
+        internal static bool NeedsTechnicalMetadataRefresh(VideoFileItem item)
+        {
+            return string.IsNullOrWhiteSpace(item.FrameRate)
+                || string.IsNullOrWhiteSpace(item.VideoBitrate)
+                || string.IsNullOrWhiteSpace(item.VideoCompression)
+                || (item.TechnicalInfo.AudioStreams.Count > 0 && string.IsNullOrWhiteSpace(item.AudioFormat));
         }
 
         public bool IsThumbnailView
