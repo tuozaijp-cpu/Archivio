@@ -6,6 +6,8 @@ namespace Archivio.ViewModels
     /// <summary>診断用のローカルログ。例外と対象パスのみを記録し、動画内容やメタデータ値は記録しない。</summary>
     public static class AppLogger
     {
+        private const long MaxLogBytes = 5 * 1024 * 1024;
+        private const int MaxLogGenerations = 3;
         private static readonly object SyncRoot = new();
         private static readonly string LogFile = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -22,6 +24,7 @@ namespace Archivio.ViewModels
                 lock (SyncRoot)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
+                    RotateIfNeeded();
                     File.AppendAllText(LogFile, entry);
                 }
             }
@@ -40,6 +43,7 @@ namespace Archivio.ViewModels
                 lock (SyncRoot)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
+                    RotateIfNeeded();
                     File.AppendAllText(LogFile, entry);
                 }
             }
@@ -47,6 +51,32 @@ namespace Archivio.ViewModels
             {
                 // ログ失敗が本来の操作を妨げないようにする。
             }
+        }
+
+        private static void RotateIfNeeded()
+        {
+            if (!File.Exists(LogFile) || new FileInfo(LogFile).Length < MaxLogBytes)
+            {
+                return;
+            }
+
+            var oldest = $"{LogFile}.{MaxLogGenerations}";
+            if (File.Exists(oldest))
+            {
+                File.Delete(oldest);
+            }
+
+            for (var generation = MaxLogGenerations - 1; generation >= 1; generation--)
+            {
+                var current = $"{LogFile}.{generation}";
+                var next = $"{LogFile}.{generation + 1}";
+                if (File.Exists(current))
+                {
+                    File.Move(current, next, overwrite: true);
+                }
+            }
+
+            File.Move(LogFile, $"{LogFile}.1", overwrite: true);
         }
     }
 }

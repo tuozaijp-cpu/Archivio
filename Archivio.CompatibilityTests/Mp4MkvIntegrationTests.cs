@@ -216,6 +216,44 @@ internal static void TestMultipleImages()
         Assert(savedImages[1].Data.SequenceEqual(images[1].Data), "second cover image changed during save");
     }
 
+internal static void TestMetadataAndImagesCommitTogether()
+    {
+        foreach (var fixture in new[] { "sample.mp4", "sample.mkv" })
+        {
+            var path = CopyFixture(fixture);
+            var file = GetStorageFile(path);
+            var store = new EmbeddedVideoMetadataStore();
+            var before = store.LoadAsync(file).GetAwaiter().GetResult().Metadata;
+            var updated = MetadataDocumentMapper.ToSnapshot(
+                before.StructuredMetadata.Clone());
+            updated.Title = $"Combined save {fixture}";
+            var images = new[]
+            {
+                new CoverArtImageData
+                {
+                    Data = new byte[] { 10, 20, 30, 40 },
+                    MimeType = "image/jpeg",
+                    Description = "combined",
+                    Type = PictureType.FrontCover
+                }
+            };
+
+            var result = store.SaveMetadataAndCoverArtAsync(
+                file,
+                updated,
+                before,
+                new[] { "Title" },
+                images).GetAwaiter().GetResult();
+            Assert(result.Succeeded, $"{fixture}: combined metadata/image save failed: {result.Details}");
+
+            using var saved = TagLib.File.Create(path);
+            Assert(saved.Tag.Title == updated.Title, $"{fixture}: combined tag save failed");
+            var savedImages = store.LoadCoverArtImagesAsync(file).GetAwaiter().GetResult();
+            Assert(savedImages.Count == 1, $"{fixture}: combined image count was not preserved");
+            Assert(savedImages[0].Data.SequenceEqual(images[0].Data), $"{fixture}: combined image bytes changed");
+        }
+    }
+
 internal static void TestCoverArtExport()
     {
         var source = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4 };

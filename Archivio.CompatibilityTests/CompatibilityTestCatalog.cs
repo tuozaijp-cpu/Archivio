@@ -11,7 +11,7 @@ internal sealed record CompatibilityTestCase(
 
 /// <summary>
 /// テストの分類と実行順だけを管理するカタログ。
-/// 本体の単体テストフレームワークは導入せず、既存の単一プロセス実行を維持する。
+/// 既存の単一プロセス互換性チェックを、テストランナーから実行できる形で管理する。
 /// </summary>
 internal static class CompatibilityTestCatalog
 {
@@ -27,6 +27,7 @@ internal static class CompatibilityTestCatalog
         new("Metadata unit", "field format capabilities", MetadataUnitTests.TestMetadataFieldFormatCapabilities),
         new("Metadata unit", "file save operation state", MetadataUnitTests.TestFileSaveOperationState),
         new("Metadata unit", "video state compatibility facade", MetadataUnitTests.TestVideoFileStateBoundaries),
+        new("Metadata unit", "save button notifications after image deletion", MetadataUnitTests.TestSaveButtonChangeNotificationsAfterImageDelete),
         new("Metadata unit", "selection generation guard", MetadataUnitTests.TestSelectionGenerationGuard),
         new("Metadata unit", "operation coordinator lifecycle", MetadataUnitTests.TestOperationCoordinatorLifecycle),
 
@@ -37,6 +38,7 @@ internal static class CompatibilityTestCatalog
         new("MP4/MKV integration", "direct and backup save modes", Mp4MkvIntegrationTests.TestMetadataSaveModes, true),
         new("MP4/MKV integration", "standard-only save preserves payload", Mp4MkvIntegrationTests.TestStandardOnlySaveKeepsPayload, true),
         new("MP4/MKV integration", "multiple cover images roundtrip", Mp4MkvIntegrationTests.TestMultipleImages, true),
+        new("MP4/MKV integration", "metadata and images commit together", Mp4MkvIntegrationTests.TestMetadataAndImagesCommitTogether, true),
         new("MP4/MKV integration", "cover art image export preserves bytes", Mp4MkvIntegrationTests.TestCoverArtExport),
         new("MP4/MKV integration", "corrupt custom payload keeps standard tags", Mp4MkvIntegrationTests.TestCorruptCustomPayload, true),
         new("MP4/MKV integration", "typed metadata save errors", Mp4MkvIntegrationTests.TestTypedMetadataSaveErrors, true),
@@ -58,11 +60,13 @@ internal static class CompatibilityTestCatalog
         new("Cache/settings migration", "legacy settings and snapshot migration", CacheMigrationTests.TestLegacyMigration),
         new("Cache/settings migration", "display visibility and order settings", CacheMigrationTests.TestDisplaySettings),
         new("Cache/settings migration", "unknown field IDs", CacheMigrationTests.TestUnknownFieldIds),
+        new("Cache/settings migration", "cache freshness and external change detection", MetadataCachePolicyTests.TestCacheRejectsExternalChangesAndExpiry),
 
         new("File commit/external changes", "file operation naming rules", FileCommitTests.TestVideoFileOperationNamingRules),
         new("File commit/external changes", "metadata file commit modes", FileCommitTests.TestMetadataFileCommitModes, true),
         new("File commit/external changes", "external modifications detected", FileCommitTests.TestExternalModificationDetection, true),
         new("File commit/external changes", "failed save preserves original bytes", FileCommitTests.TestFailedSavePreservesOriginal, true),
+        new("File commit/external changes", "direct-write does not create a backup", FileCommitTests.TestDirectWriteDoesNotCreateBackup),
         new("File commit/external changes", "CSV row formatting", FileCommitTests.TestVideoCsvRowFormatting)
     };
 }

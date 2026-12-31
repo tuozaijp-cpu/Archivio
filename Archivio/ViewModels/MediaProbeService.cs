@@ -44,8 +44,6 @@ namespace Archivio.ViewModels
         private readonly record struct FileVersion(long Length, DateTime LastWriteTimeUtc);
         private sealed record ProbeCacheEntry(FileVersion Version, MediaProbeResult Result);
 
-        // 0: 未確認、1: 利用可能、-1: 起動不可。FFprobe 非導入環境での失敗プロセス生成を防ぐ。
-        private static int _ffprobeAvailability;
         private static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(30);
         private readonly TimeSpan _probeTimeout;
         // ファイルパスごとに、更新日時とサイズを照合して結果を再利用する。
@@ -70,7 +68,14 @@ namespace Archivio.ViewModels
                 && ProbeResultCache.TryGetValue(file.Path, out var cachedEntry)
                 && cachedEntry.Version == version)
             {
-                return cachedEntry.Result;
+                if (cachedEntry.Result.HasValues)
+                {
+                    return cachedEntry.Result;
+                }
+
+                // 旧バージョンが保存した空結果や、解析途中の空結果は有効な
+                // キャッシュではない。残っていてもここで破棄して再解析する。
+                ProbeResultCache.TryRemove(file.Path, out _);
             }
 
             var ffprobeResult = await TryProbeWithFfprobeAsync(file.Path, cancellationToken);
@@ -103,7 +108,13 @@ namespace Archivio.ViewModels
 
         private static void CacheResultIfUnchanged(string path, FileVersion? originalVersion, MediaProbeResult result)
         {
-            if (originalVersion is not { } version || GetFileVersion(path) is not { } currentVersion || currentVersion != version)
+            // 再MUX直後の一時的なロックや解析待ちで空結果になった場合、それを
+            // キャッシュすると、ファイルが変化しない限り選択時にも再取得できない。
+            // 値のある結果だけをキャッシュし、次回の選択で再試行できるようにする。
+            if (!result.HasValues
+                || originalVersion is not { } version
+                || GetFileVersion(path) is not { } currentVersion
+                || currentVersion != version)
             {
                 return;
             }
@@ -113,11 +124,6 @@ namespace Archivio.ViewModels
 
         private async Task<MediaProbeResult> TryProbeWithFfprobeAsync(string path, CancellationToken cancellationToken)
         {
-            if (System.Threading.Volatile.Read(ref _ffprobeAvailability) < 0)
-            {
-                return new MediaProbeResult();
-            }
-
             Process? process = null;
             try
             {
@@ -150,7 +156,6 @@ namespace Archivio.ViewModels
                         return new MediaProbeResult();
                     }
 
-                    System.Threading.Interlocked.Exchange(ref _ffprobeAvailability, 1);
                     try
                     {
                         var result = ParseFfprobeJson(output, out var repairedJson);
@@ -194,7 +199,8 @@ namespace Archivio.ViewModels
             catch (System.ComponentModel.Win32Exception)
             {
                 // FFprobe は任意機能。PATH 上にない環境は Windows API へフォールバックする。
-                System.Threading.Interlocked.Exchange(ref _ffprobeAvailability, -1);
+                // 起動失敗を静的に記憶しない。PATH や設定が変更された場合、または
+                // 一時的なプロセス起動失敗の後でも次のファイルで再試行できるようにする。
                 return new MediaProbeResult();
             }
             catch (Exception ex)
@@ -221,6 +227,13 @@ namespace Archivio.ViewModels
             };
             startInfo.ArgumentList.Add("-v");
             startInfo.ArgumentList.Add("error");
+            // 再MUX直後のファイルや、タイムスタンプが疎なコンテナでは既定値だと
+            // ストリーム情報の解析が不十分になることがある。解析専用なので余裕を
+            // 持たせ、一覧・詳細で同じ結果を使えるようにする。
+            startInfo.ArgumentList.Add("-probesize");
+            startInfo.ArgumentList.Add("100M");
+            startInfo.ArgumentList.Add("-analyzeduration");
+            startInfo.ArgumentList.Add("100M");
             if (!includeTags)
             {
                 startInfo.ArgumentList.Add("-show_entries");
@@ -250,7 +263,42 @@ namespace Archivio.ViewModels
                 return NormalizeExecutablePath(configuredPath);
             }
 
+            // FFmpeg と FFprobe を同じフォルダーに配置する運用では、FFmpeg だけを
+            // PATH に追加しているケースがある。再MUXが動く環境で技術情報だけが
+            // 欠落しないよう、FFmpeg の隣も探索する。
+            var ffmpegEnvironmentPath = Environment.GetEnvironmentVariable("FFMPEG_PATH");
+            var sibling = FindSiblingFfprobe(ffmpegEnvironmentPath);
+            if (sibling is not null)
+            {
+                return sibling;
+            }
+
             return FindFfprobeInPath(Environment.GetEnvironmentVariable("PATH")) ?? "ffprobe";
+        }
+
+        private static string? FindSiblingFfprobe(string? ffmpegPath)
+        {
+            if (string.IsNullOrWhiteSpace(ffmpegPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                var normalized = ffmpegPath.Trim().Trim('"');
+                var directory = Path.GetDirectoryName(normalized);
+                if (string.IsNullOrWhiteSpace(directory))
+                {
+                    return null;
+                }
+
+                var candidate = Path.Combine(directory, "ffprobe.exe");
+                return File.Exists(candidate) ? Path.GetFullPath(candidate) : null;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
         }
 
         private static string NormalizeExecutablePath(string path)

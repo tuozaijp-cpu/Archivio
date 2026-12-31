@@ -225,20 +225,67 @@
                     Visibility="{x:Bind ViewModel.DetailViewVisibility, Mode=OneWay}">
                     <controls:DataGrid.ContextFlyout>
                         <MenuFlyout>
-                            <MenuFlyoutItem x:Name="RenameMenuItem" Text="" Click="RenameMenuItem_Click" />
-                            <MenuFlyoutItem x:Name="RenameFromMetadataMenuItem" Text="" Click="RenameFromMetadataMenuItem_Click" />
+                            <MenuFlyoutItem x:Name="RenameMenuItem" Text="" Click="RenameMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Key="F2" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem x:Name="RenameFromMetadataMenuItem" Text="" Click="RenameFromMetadataMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control, Shift" Key="R" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="BatchEditMetadataMenuItem" Text="" Click="BatchEditMetadataMenuItem_Click" />
-                            <MenuFlyoutItem x:Name="BatchRenameFromMetadataMenuItem" Text="" Click="BatchRenameFromMetadataMenuItem_Click" />
+                            <MenuFlyoutItem x:Name="BatchEditMetadataMenuItem" Text="" Click="BatchEditMetadataMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control, Shift" Key="E" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem x:Name="BatchRenameFromMetadataMenuItem" Text="" Click="BatchRenameFromMetadataMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control, Menu" Key="R" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="DeleteMenuItem" Text="" Click="DeleteMenuItem_Click" />
-                            <MenuFlyoutItem x:Name="ReMuxMenuItem" Text="" Click="ReMuxMenuItem_Click" />
+                            <MenuFlyoutItem x:Name="CopyMetadataMenuItem" Text="" Click="CopyMetadataMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control, Shift" Key="C" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem x:Name="PasteMetadataMenuItem" Text="" Click="PasteMetadataMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control, Shift" Key="V" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="ClearCacheMenuItem" Text="" Click="ClearCacheMenuItem_Click" />
-                            <MenuFlyoutSubItem x:Name="LanguageMenu" Text="" />
+                            <MenuFlyoutItem x:Name="DeleteMenuItem" Text="" KeyboardAcceleratorTextOverride="Delete" Click="DeleteMenuItem_Click" />
+                            <MenuFlyoutItem x:Name="ReMuxMenuItem" Text="" Click="ReMuxMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control, Shift" Key="M" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="ReadmeMenuItem" Text="" Click="ReadmeMenuItem_Click" />
-                            <MenuFlyoutItem x:Name="AboutMenuItem" Text="" Click="AboutMenuItem_Click" />
+                            <MenuFlyoutItem x:Name="ClearCacheMenuItem" Text="" Click="ClearCacheMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control, Shift" Key="Delete" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSubItem x:Name="LanguageMenu" Text="">
+                                <MenuFlyoutSubItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Menu" Key="L" />
+                                </MenuFlyoutSubItem.KeyboardAccelerators>
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="ReadmeMenuItem" Text="" Click="ReadmeMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Key="F1" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem x:Name="AboutMenuItem" Text="" Click="AboutMenuItem_Click">
+                                <MenuFlyoutItem.KeyboardAccelerators>
+                                    <KeyboardAccelerator Modifiers="Control" Key="F1" />
+                                </MenuFlyoutItem.KeyboardAccelerators>
+                            </MenuFlyoutItem>
                         </MenuFlyout>
                     </controls:DataGrid.ContextFlyout>
                     </controls:DataGrid>
@@ -490,7 +537,8 @@
                             x:Name="RatingComboBox"
                             Header=""
                             HorizontalAlignment="Stretch"
-                            SelectedIndex="{x:Bind ViewModel.SelectedVideo.RatingStarsIndex, Mode=TwoWay}">
+                            SelectedIndex="{x:Bind ViewModel.SelectedVideo.RatingStarsIndex, Mode=TwoWay}"
+                            SelectionChanged="RatingComboBox_SelectionChanged">
                             <ComboBoxItem Content="" />
                             <ComboBoxItem Content="" />
                             <ComboBoxItem Content="" />

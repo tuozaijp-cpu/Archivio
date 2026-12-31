@@ -11,7 +11,11 @@ internal sealed class FileCommitService : IDisposable
     private readonly FileVersion _originalVersion;
     private bool _committed;
 
-    private FileCommitService(string targetPath, bool directWrite, FileVersion originalVersion, string workingPath)
+    private FileCommitService(
+        string targetPath,
+        bool directWrite,
+        FileVersion originalVersion,
+        string workingPath)
     {
         _targetPath = targetPath;
         _directWrite = directWrite;
@@ -27,6 +31,8 @@ internal sealed class FileCommitService : IDisposable
         var version = ReadVersion(targetPath);
         if (directWrite)
         {
+            // 高速直接保存では、作業用コピーも復旧用バックアップも作成せず、
+            // TagLibが対象ファイルへ直接書き込む。
             return new FileCommitService(targetPath, true, version, targetPath);
         }
 
@@ -86,8 +92,13 @@ internal sealed class FileCommitService : IDisposable
         return new FileVersion(info.Length, info.LastWriteTimeUtc);
     }
 
-    private static void TryDelete(string path)
+    private static void TryDelete(string? path)
     {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
         try
         {
             if (File.Exists(path))

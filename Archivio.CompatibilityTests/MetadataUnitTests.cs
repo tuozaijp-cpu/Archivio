@@ -333,6 +333,45 @@ internal static void TestVideoFileStateBoundaries()
             "cover art state contains invalid image data");
     }
 
+internal static void TestSaveButtonChangeNotificationsAfterImageDelete()
+    {
+        var item = new VideoFileItem("change-notification.mp4");
+        item.CoverArtImages = new List<CoverArtImageData>
+        {
+            new() { Data = [1, 2, 3], MimeType = "image/jpeg" }
+        };
+        item.HasCoverArt = true;
+        item.ResetCoverArtChangeTracking();
+        item.ResetMetadataChangeTracking();
+
+        var coverArtNotification = false;
+        var metadataNotification = false;
+        item.PropertyChanged += (_, args) =>
+        {
+            coverArtNotification |= args.PropertyName == nameof(VideoFileItem.HasCoverArtChangesNotify);
+            metadataNotification |= args.PropertyName == nameof(VideoFileItem.HasMetadataChangesNotify);
+        };
+
+        item.CoverArtImages.Clear();
+        item.CoverArts.Clear();
+        item.HasCoverArt = false;
+        item.SelectedCoverArtIndex = -1;
+        item.NotifyCoverArtPropertiesChanged();
+        item.ResetCoverArtChangeTracking();
+
+        item.CoverArtImages.Add(new CoverArtImageData { Data = [4, 5, 6], MimeType = "image/png" });
+        item.CoverArts.Add(null!);
+        item.HasCoverArt = true;
+        item.IsCoverArtDirty = true;
+        item.NotifyCoverArtPropertiesChanged();
+        item.Title = "changed after image save";
+
+        Assert(item.HasCoverArtChangesNotify && coverArtNotification,
+            "adding a new image after deletion did not notify the cover-art save state");
+        Assert(item.HasMetadataChangesNotify && metadataNotification,
+            "editing metadata did not notify the metadata save state");
+    }
+
 internal static void TestSelectionGenerationGuard()
     {
         var guard = new SelectionGenerationGuard();

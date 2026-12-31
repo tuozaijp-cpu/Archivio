@@ -120,7 +120,8 @@ internal static class MetadataWriteExecutor
         string workingPath,
         IEmbeddedMetadataFormatAdapter adapter,
         VideoMetadataSnapshot metadata,
-        IReadOnlyCollection<string> fieldsToPersist)
+        IReadOnlyCollection<string> fieldsToPersist,
+        IReadOnlyList<CoverArtImageData>? coverArtImages = null)
     {
         var errors = new List<string>();
         ArchivioMetadataPayload? payloadToVerify = null;
@@ -156,10 +157,24 @@ internal static class MetadataWriteExecutor
             payloadToVerify = payloadResult.Payload;
             errors.AddRange(payloadResult.Errors);
 
+            if (errors.Count == 0 && coverArtImages is not null)
+            {
+                var pictures = coverArtImages
+                    .Select(image => new TagLib.Picture(new ByteVector(image.Data ?? Array.Empty<byte>()))
+                    {
+                        MimeType = image.MimeType ?? "image/jpeg",
+                        Description = image.Description ?? string.Empty,
+                        Type = image.Type
+                    })
+                    .Cast<IPicture>()
+                    .ToArray();
+                tag.Pictures = pictures;
+            }
+
             var nativeTagFieldsChanged = fieldIds.Any(fieldId =>
                 MetadataFieldIds.StandardTagIds.Contains(fieldId)
                 || fieldId is MetadataFieldIds.ReleaseDate or MetadataFieldIds.Rating);
-            if (errors.Count == 0 && (nativeTagFieldsChanged || payloadResult.Changed))
+            if (errors.Count == 0 && (nativeTagFieldsChanged || payloadResult.Changed || coverArtImages is not null))
             {
                 tagFile.Save();
             }
@@ -364,13 +379,15 @@ internal static class MetadataSaveCoordinator
         StorageFile file,
         VideoMetadataSnapshot metadata,
         VideoMetadataSnapshot? originalMetadata,
-        IEnumerable<string> changedProperties)
+        IEnumerable<string> changedProperties,
+        IEnumerable<CoverArtImageData>? coverArtImages = null)
     {
         return Task.Run(() => Execute(
             file.Path,
             metadata,
             originalMetadata,
             changedProperties,
+            coverArtImages,
             SettingsManager.LoadSettings().UseDirectFileWriteMode));
     }
 
@@ -380,17 +397,28 @@ internal static class MetadataSaveCoordinator
         VideoMetadataSnapshot? originalMetadata,
         IEnumerable<string> changedProperties,
         bool directWrite)
-        => Task.Run(() => Execute(path, metadata, originalMetadata, changedProperties, directWrite));
+        => ExecuteAsync(path, metadata, originalMetadata, changedProperties, null, directWrite);
+
+    internal static Task<VideoMetadataOperationResult> ExecuteAsync(
+        string path,
+        VideoMetadataSnapshot metadata,
+        VideoMetadataSnapshot? originalMetadata,
+        IEnumerable<string> changedProperties,
+        IEnumerable<CoverArtImageData>? coverArtImages,
+        bool directWrite)
+        => Task.Run(() => Execute(path, metadata, originalMetadata, changedProperties, coverArtImages, directWrite));
 
     private static VideoMetadataOperationResult Execute(
         string path,
         VideoMetadataSnapshot metadata,
         VideoMetadataSnapshot? originalMetadata,
         IEnumerable<string> changedProperties,
+        IEnumerable<CoverArtImageData>? coverArtImages,
         bool directWrite)
     {
         var plan = MetadataChangePlanner.Create(path, metadata, originalMetadata, changedProperties);
-        if (plan.FieldsToPersist.Count == 0)
+        var images = coverArtImages?.ToList();
+        if (plan.FieldsToPersist.Count == 0 && images is null)
         {
             if (plan.UnsupportedFields.Count > 0)
             {
@@ -425,7 +453,8 @@ internal static class MetadataSaveCoordinator
                 commit.WorkingPath,
                 adapter,
                 metadata,
-                plan.FieldsToPersist);
+                plan.FieldsToPersist,
+                images);
 
             archivioErrors.AddRange(write.Errors);
             if (write.Errors.Count > 0)

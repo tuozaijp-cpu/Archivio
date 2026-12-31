@@ -18,6 +18,11 @@ public partial class MainPage
     private bool _isBatchOperationRunning;
 
     private async void BatchEditMetadataMenuItem_Click(object sender, RoutedEventArgs e)
+        => await RunUiActionSafelyAsync(
+            "タグの一括編集",
+            () => BatchEditMetadataMenuItem_ClickCoreAsync(sender, e));
+
+    private async Task BatchEditMetadataMenuItem_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         var videos = ViewModel.SelectedVideos.ToArray();
         if (_isBatchOperationRunning || videos.Length < 2 || videos.Any(video => video.IsFileSaveInProgress))
@@ -191,6 +196,11 @@ public partial class MainPage
     }
 
     private async void BatchRenameFromMetadataMenuItem_Click(object sender, RoutedEventArgs e)
+        => await RunUiActionSafelyAsync(
+            "タグからの一括リネーム",
+            () => BatchRenameFromMetadataMenuItem_ClickCoreAsync(sender, e));
+
+    private async Task BatchRenameFromMetadataMenuItem_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         var videos = ViewModel.SelectedVideos.ToArray();
         if (_isBatchOperationRunning || videos.Length < 2 || videos.Any(video => video.IsFileSaveInProgress))

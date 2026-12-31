@@ -125,6 +125,8 @@ namespace Archivio.Views
                 RenameFromMetadataMenuItem.Text = LanguageManager.GetString("Menu_RenameFromMetadata");
                 BatchEditMetadataMenuItem.Text = LanguageManager.GetString("Menu_BatchEditMetadata");
                 BatchRenameFromMetadataMenuItem.Text = LanguageManager.GetString("Menu_BatchRenameFromMetadata");
+                CopyMetadataMenuItem.Text = LanguageManager.GetString("Menu_CopyMetadata");
+                PasteMetadataMenuItem.Text = LanguageManager.GetString("Menu_PasteMetadata");
                 DeleteMenuItem.Text = LanguageManager.GetString("Menu_Delete");
                 ReMuxMenuItem.Text = LanguageManager.GetString("Menu_ReMux");
                 ClearCacheMenuItem.Text = LanguageManager.GetString("Menu_ClearCache");
@@ -305,7 +307,11 @@ namespace Archivio.Views
                         UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
                     });
                     multipleTextEditor.RegisterPropertyChangedCallback(MultipleTextEditor.ValueProperty,
-                        (_, _) => ViewModel.SelectedVideo?.MarkCustomMetadataFieldChanged(field.Id));
+                        (_, _) =>
+                        {
+                            ViewModel.SelectedVideo?.MarkCustomMetadataFieldChanged(field.Id);
+                            ViewModel.RefreshSelectedVideoActionStates();
+                        });
                     control = multipleTextEditor;
                 }
                 else
@@ -321,7 +327,11 @@ namespace Archivio.Views
                         Mode = BindingMode.TwoWay,
                         UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
                     });
-                    textBox.TextChanged += (_, _) => ViewModel.SelectedVideo?.MarkCustomMetadataFieldChanged(field.Id);
+                    textBox.TextChanged += (_, _) =>
+                    {
+                        ViewModel.SelectedVideo?.MarkCustomMetadataFieldChanged(field.Id);
+                        ViewModel.RefreshSelectedVideoActionStates();
+                    };
                     control = textBox;
                 }
 
@@ -386,6 +396,7 @@ namespace Archivio.Views
 
             metadataValue.SetEditorValue(field.ValueType, value);
             item.MarkCustomMetadataFieldChanged(id);
+            ViewModel.RefreshSelectedVideoActionStates();
         }
 
         private void RefreshCustomDetailControls()
@@ -812,7 +823,7 @@ namespace Archivio.Views
                 .Where(fieldId => !string.IsNullOrWhiteSpace(fieldId))!;
         }
 
-        private async void ConfigureDetailsButton_ClickCore(object sender, RoutedEventArgs e)
+        private async Task ConfigureDetailsButton_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             var settings = SettingsManager.LoadSettings();
             var detailOrder = SettingsManager.NormalizeDetailFieldOrder(settings.DetailFieldOrder);
@@ -997,7 +1008,7 @@ namespace Archivio.Views
             return (group.Tag as StackPanel)?.Children.OfType<Grid>() ?? Enumerable.Empty<Grid>();
         }
 
-        private async void ConfigureColumnsButton_ClickCore(object sender, RoutedEventArgs e)
+        private async Task ConfigureColumnsButton_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             var visibleIds = SettingsManager.NormalizeVisibleListFieldIds(VideoListDataGrid.Columns
                 .Where(column => column.Visibility == Visibility.Visible)
@@ -1079,7 +1090,7 @@ namespace Archivio.Views
             SettingsManager.SaveSettings(settings);
         }
 
-        private async void ConfigureCustomFieldsButton_ClickCore(object sender, RoutedEventArgs e)
+        private async Task ConfigureCustomFieldsButton_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             var settings = SettingsManager.LoadSettings();
             settings.CustomMetadataFields ??= new List<CustomMetadataFieldDefinition>();
@@ -1277,7 +1288,7 @@ namespace Archivio.Views
             ThumbnailViewToggleButton.IsChecked = true;
         }
 
-        private async void OnSaveClickedCore(object sender, RoutedEventArgs e)
+        private async Task OnSaveClickedCoreAsync(object sender, RoutedEventArgs e)
         {
             if (!ViewModel.CanSaveMetadata || _playbackController.IsPlaybackView)
             {
@@ -1287,7 +1298,7 @@ namespace Archivio.Views
             await _featureControllers.Details.SaveMetadataAsync();
         }
 
-        private async void DirectFileWriteModeCheckBox_ClickCore(object sender, RoutedEventArgs e)
+        private async Task DirectFileWriteModeCheckBox_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             var settings = SettingsManager.LoadSettings();
             var requested = DirectFileWriteModeCheckBox.IsChecked == true;
@@ -1359,23 +1370,26 @@ namespace Archivio.Views
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            if (e.Parameter is string folderArgument && !string.IsNullOrWhiteSpace(folderArgument))
+            await RunUiActionSafelyAsync("画面初期化", async () =>
             {
-                await ViewModel.OpenFolderFromLaunchArgumentAsync(folderArgument);
-                return;
-            }
+                if (e.Parameter is string folderArgument && !string.IsNullOrWhiteSpace(folderArgument))
+                {
+                    await ViewModel.OpenFolderFromLaunchArgumentAsync(folderArgument);
+                    return;
+                }
 
-            await _featureControllers.List.RefreshAsync();
+                await _featureControllers.List.RefreshAsync();
+            });
         }
 
         private async void ChooseFolderButton_Click(object sender, RoutedEventArgs e)
         {
-            await _featureControllers.List.ChooseFolderAsync();
+            await RunUiActionSafelyAsync("フォルダー選択", _featureControllers.List.ChooseFolderAsync);
         }
 
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)
         {
-            await _featureControllers.List.RefreshAsync();
+            await RunUiActionSafelyAsync("一覧更新", _featureControllers.List.RefreshAsync);
         }
 
         private void CancelRefreshButton_Click(object sender, RoutedEventArgs e)
@@ -1385,10 +1399,10 @@ namespace Archivio.Views
 
         private async void ExportCsvButton_Click(object sender, RoutedEventArgs e)
         {
-            await _featureControllers.List.ExportCsvAsync();
+            await RunUiActionSafelyAsync("CSV書き出し", _featureControllers.List.ExportCsvAsync);
         }
 
-        private async void AddImageButton_ClickCore(object sender, RoutedEventArgs e)
+        private async Task AddImageButton_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             if (!ViewModel.CanAddCoverArt || _playbackController.IsPlaybackView || _isThumbnailSheetGenerating)
             {
@@ -1406,7 +1420,7 @@ namespace Archivio.Views
             e.Handled = true;
         }
 
-        private async void CoverArt_DropCore(object sender, DragEventArgs e)
+        private async Task CoverArt_DropCoreAsync(object sender, DragEventArgs e)
         {
             var selectedVideo = ViewModel.SelectedVideo;
             if (selectedVideo is null
@@ -1653,7 +1667,7 @@ namespace Archivio.Views
             return _ffmpegPath;
         }
 
-        private async void ReplaceImageButton_ClickCore(object sender, RoutedEventArgs e)
+        private async Task ReplaceImageButton_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             if (!ViewModel.CanModifyCoverArt || _playbackController.IsPlaybackView || _isThumbnailSheetGenerating)
             {
@@ -1767,8 +1781,11 @@ namespace Archivio.Views
                 or nameof(MainPageViewModel.CanModifyCoverArt)
                 or nameof(MainPageViewModel.CanSaveCoverArt)
                 or nameof(MainPageViewModel.CanExportCoverArt)
-                or nameof(MainPageViewModel.CanSaveMetadata))
+                or nameof(MainPageViewModel.CanSaveMetadata)
+                or nameof(MainPageViewModel.CanPasteMetadata)
+                or nameof(MainPageViewModel.IsBusy))
             {
+                UpdateContextMenuState();
                 UpdateActionButtonStates();
                 if (!ViewModel.CanStartVideoFileActions)
                 {
@@ -1954,7 +1971,7 @@ namespace Archivio.Views
             }
         }
 
-        private async void SaveImageButton_ClickCore(object sender, RoutedEventArgs e)
+        private async Task SaveImageButton_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             if (!ViewModel.CanSaveCoverArt || _playbackController.IsPlaybackView)
             {
@@ -1964,7 +1981,7 @@ namespace Archivio.Views
             await _featureControllers.Details.SaveCoverArtAsync();
         }
 
-        private async void ExportImageButton_ClickCore(object sender, RoutedEventArgs e)
+        private async Task ExportImageButton_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             if (!ViewModel.CanExportCoverArt
                 || _playbackController.IsPlaybackView
@@ -2317,6 +2334,8 @@ namespace Archivio.Views
                 && ViewModel.SelectedVideos.All(video => !video.IsFileSaveInProgress);
             BatchEditMetadataMenuItem.IsEnabled = canRunBatchOperation;
             BatchRenameFromMetadataMenuItem.IsEnabled = canRunBatchOperation;
+            CopyMetadataMenuItem.IsEnabled = isItemSelected && ViewModel.SelectedVideos.Count == 1;
+            PasteMetadataMenuItem.IsEnabled = isItemSelected && ViewModel.CanPasteMetadata;
             DeleteMenuItem.IsEnabled = isItemSelected;
             ReMuxMenuItem.IsEnabled = isItemSelected;
 
@@ -2324,7 +2343,7 @@ namespace Archivio.Views
             ClearCacheMenuItem.IsEnabled = isFolderSelected;
         }
 
-        private async void RenameMenuItem_ClickCore(object sender, RoutedEventArgs e)
+        private async Task RenameMenuItem_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             var selectedVideo = ViewModel.SelectedVideo;
             if (selectedVideo == null) return;
@@ -2358,7 +2377,7 @@ namespace Archivio.Views
             }
         }
 
-        private async void RenameFromMetadataMenuItem_ClickCore(object sender, RoutedEventArgs e)
+        private async Task RenameFromMetadataMenuItem_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             var selectedVideo = ViewModel.SelectedVideo;
             if (selectedVideo is null)
@@ -2436,6 +2455,11 @@ namespace Archivio.Views
         }
 
         private async void DeleteMenuItem_Click(object sender, RoutedEventArgs e)
+            => await RunUiActionSafelyAsync(
+                "ファイル削除",
+                ShowDeleteConfirmationAsync);
+
+        private async Task ShowDeleteConfirmationAsync()
         {
             var selectedVideo = ViewModel.SelectedVideo;
             if (selectedVideo == null) return;
@@ -2450,22 +2474,49 @@ namespace Archivio.Views
                 XamlRoot = this.XamlRoot
             };
 
-            var result = await dialog.ShowAsync();
-            if (result == ContentDialogResult.Primary)
+            try
             {
-                await _featureControllers.FileOperations.DeleteAsync(selectedVideo);
+                var result = await dialog.ShowAsync();
+                if (result == ContentDialogResult.Primary)
+                {
+                    await _featureControllers.FileOperations.DeleteAsync(selectedVideo);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("ファイル削除確認または削除処理に失敗しました", ex, selectedVideo.FullPath);
+                ViewModel.SetOperationError(LanguageManager.GetString("Msg_DeleteFailed", ex.Message));
             }
         }
 
         private async void ReMuxMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            var selectedVideo = ViewModel.SelectedVideo;
-            if (selectedVideo == null) return;
+            await RunUiActionSafelyAsync("再MUX", async () =>
+            {
+                var selectedVideo = ViewModel.SelectedVideo;
+                if (selectedVideo is not null)
+                {
+                    await _featureControllers.FileOperations.ReMuxAsync(selectedVideo);
+                }
+            });
+        }
 
-            await _featureControllers.FileOperations.ReMuxAsync(selectedVideo);
+        private async void CopyMetadataMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            await RunUiActionSafelyAsync("タグと画像のコピー", ViewModel.CopyMetadataAndCoverArtAsync);
+            UpdateContextMenuState();
+        }
+
+        private async void PasteMetadataMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            await RunUiActionSafelyAsync("タグと画像のペースト", ViewModel.PasteMetadataAndCoverArtAsync);
+            UpdateContextMenuState();
         }
 
         private async void ClearCacheMenuItem_Click(object sender, RoutedEventArgs e)
+            => await RunUiActionSafelyAsync("キャッシュのクリア", ClearCacheAsync);
+
+        private async Task ClearCacheAsync()
         {
             var dialog = new ContentDialog
             {
@@ -2485,6 +2536,9 @@ namespace Archivio.Views
         }
 
         private async void AboutMenuItem_Click(object sender, RoutedEventArgs e)
+            => await RunUiActionSafelyAsync("About の表示", ShowAboutAsync);
+
+        private async Task ShowAboutAsync()
         {
             var stackPanel = new StackPanel { Spacing = 12 };
             
@@ -2559,6 +2613,9 @@ namespace Archivio.Views
         }
 
         private async void ReadmeMenuItem_Click(object sender, RoutedEventArgs e)
+            => await RunUiActionSafelyAsync("README の表示", ShowReadmeAsync);
+
+        private async Task ShowReadmeAsync()
         {
             try
             {
@@ -2576,6 +2633,23 @@ namespace Archivio.Views
                 };
 
                 await dialog.ShowAsync();
+            }
+        }
+
+        private async Task RunUiActionSafelyAsync(string operation, Func<Task> action)
+        {
+            try
+            {
+                await action();
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancellation is an expected outcome for UI operations.
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"{operation}に失敗しました", ex, ViewModel.SelectedVideo?.FullPath);
+                ViewModel.SetOperationError(LanguageManager.GetString("Msg_OperationFailed", ex.Message));
             }
         }
     }

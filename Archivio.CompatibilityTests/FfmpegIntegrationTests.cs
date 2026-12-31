@@ -51,6 +51,18 @@ internal static void TestFfmpegMediaService()
             FfmpegMediaService.FindFfmpegInConfiguredPaths(null, executableDirectory) == ffmpegPath,
             "ffmpeg executable in PATH was not found");
 
+        var remuxInfo = VideoFileOperationsService.CreateStartInfo(
+            "source.mkv",
+            "destination.mkv",
+            ".mkv");
+        var remuxArguments = remuxInfo.ArgumentList.ToArray();
+        Assert(remuxArguments.Contains("-map") && remuxArguments.Contains("0"),
+            "re-mux command did not map all input streams");
+        Assert(remuxArguments.Contains("-map_metadata") && remuxArguments.Contains("-map_chapters"),
+            "re-mux command did not preserve metadata and chapters");
+        Assert(remuxArguments.Contains("copy"),
+            "re-mux command did not use stream copy");
+
         var captureInfo = FfmpegMediaService.BuildCaptureFrameStartInfo(
             ffmpegPath,
             "sample video.mp4",

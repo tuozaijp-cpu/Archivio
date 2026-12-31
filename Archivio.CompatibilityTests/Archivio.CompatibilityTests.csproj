@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <OutputType>Library</OutputType>
+    <IsTestProject>true</IsTestProject>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <Platforms>x86;x64;ARM64</Platforms>
@@ -16,6 +17,9 @@
     <RootNamespace>Archivio.CompatibilityTests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Program.cs" />
     <ProjectReference Include="..\Archivio\Archivio.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="MSTest" Version="4.5.3" />
   </ItemGroup>
 </Project>

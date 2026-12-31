@@ -128,5 +128,23 @@ internal static void TestFailedSavePreservesOriginal()
             Assert(beforeBytes.SequenceEqual(IoFile.ReadAllBytes(path)), $"direct={directWrite}: failed transaction changed the source file");
         }
     }
+
+internal static void TestDirectWriteDoesNotCreateBackup()
+{
+    var path = CopyFixture("sample.mp4");
+    var directory = Path.GetDirectoryName(path)!;
+    var fileName = Path.GetFileNameWithoutExtension(path);
+    var extension = Path.GetExtension(path);
+    var backupPattern = $".{fileName}.archivio-backup-*{extension}";
+    var beforeBackups = Directory.GetFiles(directory, backupPattern).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    using (var commit = FileCommitService.Open(path, directWrite: true))
+    {
+        Assert(commit.WorkingPath == path, "direct mode did not target the original file");
+        Assert(!Directory.GetFiles(directory, backupPattern)
+            .Except(beforeBackups, StringComparer.OrdinalIgnoreCase)
+            .Any(), "direct mode created a recovery backup");
+    }
+}
 }
 

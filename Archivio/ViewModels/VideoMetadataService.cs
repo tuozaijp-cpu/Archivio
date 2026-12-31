@@ -34,6 +34,12 @@ namespace Archivio.ViewModels
         Task<VideoMetadataLoadResult> LoadMetadataAsync(StorageFile file, CancellationToken cancellationToken = default);
         Task<VideoMetadataLoadResult> LoadEmbeddedMetadataAsync(StorageFile file, CancellationToken cancellationToken = default);
         Task<VideoMetadataOperationResult> SaveMetadataAsync(StorageFile file, VideoMetadataSnapshot metadata, VideoMetadataSnapshot? originalMetadata, IEnumerable<string> changedProperties);
+        Task<VideoMetadataOperationResult> SaveMetadataAndCoverArtAsync(
+            StorageFile file,
+            VideoMetadataSnapshot metadata,
+            VideoMetadataSnapshot? originalMetadata,
+            IEnumerable<string> changedProperties,
+            IEnumerable<CoverArtImageData> coverArtImages);
         Task<IReadOnlyList<CoverArtImageData>> LoadCoverArtImagesAsync(StorageFile file);
         Task<CoverArtImageData?> LoadThumbnailImageAsync(StorageFile file, CancellationToken cancellationToken = default);
         Task<VideoMetadataOperationResult> SaveCoverArtAsync(StorageFile file, IEnumerable<CoverArtImageData> coverArtImages);
@@ -200,6 +206,17 @@ namespace Archivio.ViewModels
         public async Task<VideoMetadataOperationResult> SaveMetadataAsync(StorageFile file, VideoMetadataSnapshot metadata, VideoMetadataSnapshot? originalMetadata, IEnumerable<string> changedProperties)
         {
             return await _embeddedMetadataStore.SaveAsync(file, metadata, originalMetadata, changedProperties);
+        }
+
+        public async Task<VideoMetadataOperationResult> SaveMetadataAndCoverArtAsync(
+            StorageFile file,
+            VideoMetadataSnapshot metadata,
+            VideoMetadataSnapshot? originalMetadata,
+            IEnumerable<string> changedProperties,
+            IEnumerable<CoverArtImageData> coverArtImages)
+        {
+            return await _embeddedMetadataStore.SaveMetadataAndCoverArtAsync(
+                file, metadata, originalMetadata, changedProperties, coverArtImages);
         }
 
         public async Task<IReadOnlyList<CoverArtImageData>> LoadCoverArtImagesAsync(StorageFile file)

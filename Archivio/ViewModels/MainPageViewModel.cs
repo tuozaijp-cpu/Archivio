@@ -21,7 +21,7 @@ namespace Archivio.ViewModels
     /// <summary>
     /// 動画ファイル一覧と詳細情報の状態を管理する ViewModel。
     /// </summary>
-    public sealed class MainPageViewModel : ViewModelBase
+    public sealed partial class MainPageViewModel : ViewModelBase
     {
         private ObservableCollection<VideoFileItem> _videos = new();
         private readonly ObservableCollection<VideoFileItem> _selectedVideos = new();
@@ -54,6 +54,7 @@ namespace Archivio.ViewModels
         private readonly ConcurrentDictionary<string, DateTimeOffset> _lastWriteTimeCache = new(StringComparer.OrdinalIgnoreCase);
         private readonly SemaphoreSlim _thumbnailReadSemaphore = new(4, 4);
         private readonly ThumbnailImageCache _thumbnailCache = new();
+        private MetadataClipboardContent? _metadataClipboard;
 
         public MainPageViewModel() : this(ArchivioServiceFactory.Default)
         {
@@ -108,9 +109,7 @@ namespace Archivio.ViewModels
                 () => FolderPath,
                 (path, size, mtime, meta) =>
                 {
-                    _fileSizeCache[path] = size;
-                    _lastWriteTimeCache[path] = mtime;
-                    _metadataCache[path] = meta;
+                    UpdateMetadataCacheAfterWrite(path, size, mtime, meta);
 
                     // 詳細画面から保存した後も、一覧が保持している同一作品カードへ
                     // 保存後に再読み込みした値を直ちに反映する。特にReleaseDateTextは
@@ -266,7 +265,13 @@ namespace Archivio.ViewModels
         public bool IsBusy
         {
             get => _isBusy;
-            set => SetProperty(ref _isBusy, value);
+            set
+            {
+                if (SetProperty(ref _isBusy, value))
+                {
+                    OnPropertyChanged(nameof(CanPasteMetadata));
+                }
+            }
         }
 
         public bool IncludeSubfolders
@@ -316,6 +321,10 @@ namespace Archivio.ViewModels
         public bool CanExportCoverArt => CanStartVideoFileActions && SelectedVideo?.IsImageControlsEnabled == true;
 
         public bool CanSaveMetadata => CanStartVideoFileActions && SelectedVideo?.HasMetadataChangesNotify == true;
+
+        public bool CanPasteMetadata => _metadataClipboard is not null
+            && SelectedVideos.Count > 0
+            && SelectedVideos.All(video => !video.IsFileSaveInProgress && !video.IsDeleted);
 
         public Visibility DetailedPanelVisibility => IsVideoSelected ? Visibility.Visible : Visibility.Collapsed;
 
@@ -487,6 +496,15 @@ namespace Archivio.ViewModels
 
                 // 永続化キャッシュの読み込み
                 var cache = await MetadataCacheManager.LoadCacheAsync(FolderPath);
+                if (!MetadataCachePolicy.IsFolderCacheFresh(cache, DateTime.UtcNow))
+                {
+                    if (cache is not null)
+                    {
+                        AppLogger.Info("期限切れのメタデータキャッシュを再検証します", FolderPath);
+                    }
+
+                    cache = null;
+                }
                 AppLogger.Info($"動画一覧: キャッシュ読み込み完了 ({refreshTimer.ElapsedMilliseconds} ms)", FolderPath);
 
                 var folder = await StorageFolder.GetFolderFromPathAsync(FolderPath);
@@ -519,8 +537,9 @@ namespace Archivio.ViewModels
                                     var currentSize = (ulong)fileInfo.Length;
                                     var currentModified = fileInfo.LastWriteTimeUtc;
 
-                                    // サイズと最終更新日の両方が一致しているか（1秒未満の誤差を許容）
-                                    if (cachedEntry.FileSize == currentSize && Math.Abs((cachedEntry.LastWriteTime - currentModified).TotalSeconds) < 1.0)
+                                    // サイズと最終更新日時が完全に一致した場合だけ再利用する。
+                                    // 時刻の丸めを許容すると、短時間の保存を見落として古いタグを表示する。
+                                    if (MetadataCachePolicy.IsCurrent(cachedEntry, fileInfo))
                                     {
                                         _fileSizeCache[filePath] = cachedEntry.FileSize;
                                         _metadataCache[filePath] = cachedEntry.Metadata;
@@ -718,12 +737,17 @@ namespace Archivio.ViewModels
                 return;
             }
 
-            var file = await VideoFileStorageService.GetFileAsync(item);
             var pathToRemove = item.FullPath;
 
             HasOperationError = false;
             try
             {
+                if (item.IsDeleted || !File.Exists(pathToRemove))
+                {
+                    throw new FileNotFoundException("削除対象のファイルが見つかりません。", pathToRemove);
+                }
+
+                var file = await VideoFileStorageService.GetFileAsync(item);
                 await _fileOperationsService.DeleteAsync(file);
                 item.IsDeleted = true;
                 if (SelectedVideo == item)
@@ -738,6 +762,7 @@ namespace Archivio.ViewModels
                 {
                     _metadataCache.TryRemove(pathToRemove, out _);
                     _fileSizeCache.TryRemove(pathToRemove, out _);
+                    _lastWriteTimeCache.TryRemove(pathToRemove, out _);
                     _thumbnailCache.Remove(pathToRemove);
 
                     if (!string.IsNullOrWhiteSpace(FolderPath))
@@ -774,10 +799,16 @@ namespace Archivio.ViewModels
                 // 新しく作成されたファイルを直接ロードして挿入する
                 var sourceFile = await VideoFileStorageService.GetFileAsync(item);
                 var newFile = await _fileOperationsService.ReMuxAsync(sourceFile);
+                await CopyEmbeddedMetadataAfterRemuxAsync(sourceFile, newFile);
                 var newItem = new VideoFileItem(newFile.Path);
 
                 // 基本情報のロード
                 await LoadBasicInfoAsync(newItem);
+
+                // 一覧へ追加して選択状態を変更する前に、出力ファイル自身から
+                // タグと技術情報を読み込んでおく。選択変更時の読み込みと競合すると、
+                // 古い空スナップショットが後から適用される場合がある。
+                var loaded = await LoadWindowsPropertiesAsync(newItem, force: true);
 
                 // UIスレッド上で既存のコレクションへ直接挿入（フォルダ再検索を完全にスキップ）
                 await DispatcherHelper.RunOnUIThreadAsync(() =>
@@ -804,28 +835,18 @@ namespace Archivio.ViewModels
 
                     // 新しく作成された動画を選択状態にする
                     SelectedVideo = newItem;
+                    newItem.IsLoaded = loaded;
                 });
 
-                // バックグラウンドでメタデータ読み込みとキャッシュ保存を実行
-                _ = ObserveOperationAsync(Task.Run(async () =>
+                // 再MUXで追加した項目は通常のフォルダ読み込みを経ていないため、
+                // 一覧用サムネイルもここで明示的に開始する。
+                _ = ObserveOperationAsync(LoadThumbnailAsync(newItem, Videos, CancellationToken.None));
+
+                // 読み込み済みのメタデータをフォルダキャッシュへ保存する。
+                if (loaded)
                 {
-                    try
-                    {
-                        var loaded = await LoadWindowsPropertiesAsync(newItem);
-                        if (loaded)
-                        {
-                            await DispatcherHelper.RunOnUIThreadAsync(() =>
-                            {
-                                newItem.IsLoaded = true;
-                            });
-                            await SaveCurrentFolderCacheAsync();
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Error("再MUXファイルのバックグラウンドメタデータ読み込みに失敗しました", ex, newFile.Path);
-                    }
-                }));
+                    await SaveCurrentFolderCacheAsync();
+                }
 
                 SetStatusSuccess(LanguageManager.GetString("Msg_ReMuxSuccess"));
             }
@@ -850,6 +871,45 @@ namespace Archivio.ViewModels
             catch (Exception ex)
             {
                 SetStatusError(LanguageManager.GetString("Msg_ReMuxFailed", ex.Message), ex, item.FullPath);
+            }
+        }
+
+        /// <summary>
+        /// FFmpegのメタデータマッピングに依存せず、元ファイルのArchivioメタデータと
+        /// カバー画像をTagLib経由で再保存する。特にMP4のcom.archivio独自Boxや、
+        /// MKVのARCHIVIO_METADATA_JSONはFFmpegが保持しない場合があるため、出力後に
+        /// アプリ側で移送する。
+        /// </summary>
+        private async Task CopyEmbeddedMetadataAfterRemuxAsync(StorageFile sourceFile, StorageFile destinationFile)
+        {
+            var sourceResult = await _metadataService.LoadEmbeddedMetadataAsync(sourceFile);
+            var writableFieldIds = MetadataFieldCatalog.All.Select(field => field.Id).ToArray();
+
+            var metadataResult = await _metadataService.SaveMetadataAsync(
+                destinationFile,
+                sourceResult.Metadata,
+                originalMetadata: null,
+                writableFieldIds);
+            if (!metadataResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    $"再MUX後の埋め込みタグの再保存に失敗しました。{Environment.NewLine}{metadataResult.Details}");
+            }
+
+            var coverArtImages = await _metadataService.LoadCoverArtImagesAsync(sourceFile);
+            if (coverArtImages.Count == 0)
+            {
+                return;
+            }
+
+            // メタデータ保存は作業ファイルの置換を行うため、画像保存時は最新の
+            // StorageFileを取り直す。
+            var currentDestination = await StorageFile.GetFileFromPathAsync(destinationFile.Path);
+            var coverResult = await _metadataService.SaveCoverArtAsync(currentDestination, coverArtImages);
+            if (!coverResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    $"再MUX後のカバー画像の再保存に失敗しました。{Environment.NewLine}{coverResult.Details}");
             }
         }
 
@@ -1000,13 +1060,31 @@ namespace Archivio.ViewModels
         private void OnCoverArtSaved(string path)
         {
             _thumbnailCache.Remove(path);
+            _metadataCache.TryRemove(path, out _);
+            _fileSizeCache.TryRemove(path, out _);
+            _lastWriteTimeCache.TryRemove(path, out _);
+
+            if (!string.IsNullOrWhiteSpace(FolderPath))
+            {
+                _ = ObserveOperationAsync(MetadataCacheManager.RemoveEntryAsync(FolderPath, path));
+            }
 
             var item = Videos.FirstOrDefault(video =>
                 string.Equals(video.FullPath, path, StringComparison.OrdinalIgnoreCase));
             if (item is not null)
             {
+                _ = ObserveOperationAsync(LoadBasicInfoAsync(item));
                 var operation = _thumbnailOperations.Start();
                 _ = ObserveOperationAsync(LoadThumbnailAsync(item, Videos, operation.Token));
+
+                // 画像保存後は、保存ボタン・追加ボタンを即時に再評価する。
+                // 特に全画像削除後の保存では、HasCoverArt=false への遷移通知だけに
+                // 依存すると、画面側のボタン状態が古いまま残ることがある。
+                if (SelectedVideo == item)
+                {
+                    OnPropertyChanged(nameof(HasPendingChanges));
+                    NotifySelectedVideoActionProperties();
+                }
             }
         }
 
@@ -1324,7 +1402,10 @@ namespace Archivio.ViewModels
         {
             try
             {
-                if (_fileSizeCache.TryGetValue(item.FullPath, out var cachedSize))
+                var fileInfo = new System.IO.FileInfo(item.FullPath);
+                if (_fileSizeCache.TryGetValue(item.FullPath, out var cachedSize)
+                    && _lastWriteTimeCache.TryGetValue(item.FullPath, out var cachedLastWriteTime)
+                    && MetadataCachePolicy.IsCurrent(cachedSize, cachedLastWriteTime, fileInfo))
                 {
                     await DispatcherHelper.RunOnUIThreadAsync(() =>
                     {
@@ -1336,7 +1417,6 @@ namespace Archivio.ViewModels
 
                 // サイズと更新日時を同じファイルシステム情報から取得し、
                 // GetBasicPropertiesAsync と FileInfo の二重アクセスを避ける。
-                var fileInfo = new System.IO.FileInfo(item.FullPath);
                 if (!fileInfo.Exists)
                 {
                     return;
@@ -1360,6 +1440,28 @@ namespace Archivio.ViewModels
             }
         }
 
+        private bool IsCachedFileVersionCurrent(string path)
+        {
+            if (!_fileSizeCache.TryGetValue(path, out var cachedSize)
+                || !_lastWriteTimeCache.TryGetValue(path, out var cachedLastWriteTime))
+            {
+                return false;
+            }
+
+            try
+            {
+                return MetadataCachePolicy.IsCurrent(
+                    cachedSize,
+                    cachedLastWriteTime,
+                    new System.IO.FileInfo(path));
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("キャッシュのファイルバージョン検証に失敗しました", ex, path);
+                return false;
+            }
+        }
+
         private async Task<bool> LoadWindowsPropertiesAsync(
             VideoFileItem item,
             bool force = false,
@@ -1371,9 +1473,16 @@ namespace Archivio.ViewModels
             {
                 return await _metadataLoadCoordinator.ExecuteAsync(async ct =>
                 {
-                    if (!force && item.IsLoaded)
+                    if (!force && item.IsLoaded && IsCachedFileVersionCurrent(item.FullPath))
                     {
                         return true;
+                    }
+
+                    if (!force && item.IsLoaded)
+                    {
+                        // 外部アプリケーションによる変更を検出した場合は、選択中でも再読込する。
+                        item.IsLoaded = false;
+                        _metadataCache.TryRemove(item.FullPath, out _);
                     }
 
                     if (!force && _metadataCache.TryGetValue(item.FullPath, out var cachedMetadata))
@@ -1548,14 +1657,14 @@ namespace Archivio.ViewModels
                 OnPropertyChanged(nameof(HasPendingChanges));
             }
 
-            if (e.PropertyName is nameof(VideoFileItem.IsFileSaveInProgress)
-                or nameof(VideoFileItem.IsImageControlsEnabled)
-                or nameof(VideoFileItem.HasCoverArtChangesNotify)
-                or nameof(VideoFileItem.HasMetadataChangesNotify))
-            {
-                NotifySelectedVideoActionProperties();
-            }
+            // 編集可能な標準タグは StructuredMetadata 配下の変更になる場合があり、
+            // 変更元のプロパティ名が個別に通知されないことがある。選択中アイテム
+            // から通知された変更は、常に保存可否へ反映する。
+            NotifySelectedVideoActionProperties();
         }
+
+        public void RefreshSelectedVideoActionStates()
+            => NotifySelectedVideoActionProperties();
 
         private void NotifySelectedVideoActionProperties()
         {
@@ -1565,6 +1674,7 @@ namespace Archivio.ViewModels
             OnPropertyChanged(nameof(CanSaveCoverArt));
             OnPropertyChanged(nameof(CanExportCoverArt));
             OnPropertyChanged(nameof(CanSaveMetadata));
+            OnPropertyChanged(nameof(CanPasteMetadata));
         }
 
         private void SetStatusError(string message, Exception? ex = null, string? targetPath = null)
@@ -1595,4 +1705,5 @@ namespace Archivio.ViewModels
             StatusMessage = message;
         }
     }
+
 }

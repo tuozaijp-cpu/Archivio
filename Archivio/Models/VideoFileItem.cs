@@ -671,7 +671,12 @@ namespace Archivio.Models
         public List<CoverArtImageData> CoverArtImages
         {
             get => _coverArtState.Images;
-            set => _coverArtState.Images = value ?? new();
+            set
+            {
+                _coverArtState.Images = value ?? new();
+                OnPropertyChanged(nameof(HasCoverArtChangesNotify));
+                OnPropertyChanged(nameof(HasPendingChanges));
+            }
         }
 
         public bool IsCoverArtDirty
@@ -710,6 +715,7 @@ namespace Archivio.Models
             OnPropertyChanged(nameof(CoverArts));
             OnPropertyChanged(nameof(HasCoverArt));
             OnPropertyChanged(nameof(HasCoverArtChangesNotify));
+            OnPropertyChanged(nameof(HasPendingChanges));
 
             CoverArt = CoverArts.Count > 0 ? CoverArts[0] : null;
         }

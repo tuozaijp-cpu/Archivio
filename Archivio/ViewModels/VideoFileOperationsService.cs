@@ -37,7 +37,10 @@ namespace Archivio.ViewModels
 
         public async Task DeleteAsync(StorageFile file)
         {
-            await file.DeleteAsync();
+            // Default uses the Windows shell's normal deletion behavior (including
+            // the recycle bin where the provider supports it), instead of forcing
+            // an irreversible permanent delete.
+            await file.DeleteAsync(StorageDeleteOption.Default);
         }
 
         public async Task<StorageFile> ReMuxAsync(StorageFile file)
@@ -74,7 +77,7 @@ namespace Archivio.ViewModels
             return outputPath;
         }
 
-        private static ProcessStartInfo CreateStartInfo(string inputPath, string outputPath, string extension)
+        internal static ProcessStartInfo CreateStartInfo(string inputPath, string outputPath, string extension)
         {
             var startInfo = new ProcessStartInfo
             {
@@ -86,6 +89,15 @@ namespace Archivio.ViewModels
             startInfo.ArgumentList.Add("-n");
             startInfo.ArgumentList.Add("-i");
             startInfo.ArgumentList.Add(inputPath);
+            // 既定の自動マッピングでは、カバー画像などの付加ストリームが
+            // 取りこぼされることがある。全ストリームを明示的に対象にする。
+            startInfo.ArgumentList.Add("-map");
+            startInfo.ArgumentList.Add("0");
+            // グローバルタグとチャプターも入力ファイルから明示的に引き継ぐ。
+            startInfo.ArgumentList.Add("-map_metadata");
+            startInfo.ArgumentList.Add("0");
+            startInfo.ArgumentList.Add("-map_chapters");
+            startInfo.ArgumentList.Add("0");
             startInfo.ArgumentList.Add("-c");
             startInfo.ArgumentList.Add("copy");
 

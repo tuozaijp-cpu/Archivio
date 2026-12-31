@@ -833,7 +833,10 @@ namespace Archivio.ViewModels
 
         private void SelectedVideo_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(VideoFileItem.HasPendingChanges))
+            if (e.PropertyName is nameof(VideoFileItem.HasPendingChanges)
+                or nameof(VideoFileItem.HasMetadataChangesNotify)
+                or nameof(VideoFileItem.HasCoverArtChangesNotify)
+                or nameof(VideoFileItem.IsCoverArtDirty))
             {
                 OnPropertyChanged(nameof(HasPendingChanges));
             }

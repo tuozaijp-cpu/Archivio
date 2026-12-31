@@ -305,6 +305,14 @@ internal static void TestEmbeddedTagsSurviveTechnicalLoadTimeout()
             IEnumerable<string> changedProperties)
             => throw new NotImplementedException();
 
+        public Task<VideoMetadataOperationResult> SaveMetadataAndCoverArtAsync(
+            StorageFile file,
+            VideoMetadataSnapshot metadata,
+            VideoMetadataSnapshot? originalMetadata,
+            IEnumerable<string> changedProperties,
+            IEnumerable<CoverArtImageData> coverArtImages)
+            => throw new NotImplementedException();
+
         public Task<IReadOnlyList<CoverArtImageData>> LoadCoverArtImagesAsync(StorageFile file)
             => throw new NotImplementedException();
 

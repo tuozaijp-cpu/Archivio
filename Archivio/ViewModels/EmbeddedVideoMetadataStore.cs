@@ -38,6 +38,12 @@ namespace Archivio.ViewModels
             VideoMetadataSnapshot metadata,
             VideoMetadataSnapshot? originalMetadata,
             IEnumerable<string> changedProperties);
+        Task<VideoMetadataOperationResult> SaveMetadataAndCoverArtAsync(
+            StorageFile file,
+            VideoMetadataSnapshot metadata,
+            VideoMetadataSnapshot? originalMetadata,
+            IEnumerable<string> changedProperties,
+            IEnumerable<CoverArtImageData> coverArtImages);
         Task<IReadOnlyList<CoverArtImageData>> LoadCoverArtImagesAsync(StorageFile file);
         Task<CoverArtImageData?> LoadThumbnailImageAsync(StorageFile file, CancellationToken cancellationToken);
         Task<VideoMetadataOperationResult> SaveCoverArtAsync(StorageFile file, IEnumerable<CoverArtImageData> coverArtImages);
@@ -96,6 +102,17 @@ namespace Archivio.ViewModels
             IEnumerable<string> changedProperties)
         {
             return MetadataSaveCoordinator.ExecuteAsync(file, metadata, originalMetadata, changedProperties);
+        }
+
+        public Task<VideoMetadataOperationResult> SaveMetadataAndCoverArtAsync(
+            StorageFile file,
+            VideoMetadataSnapshot metadata,
+            VideoMetadataSnapshot? originalMetadata,
+            IEnumerable<string> changedProperties,
+            IEnumerable<CoverArtImageData> coverArtImages)
+        {
+            return MetadataSaveCoordinator.ExecuteAsync(
+                file, metadata, originalMetadata, changedProperties, coverArtImages);
         }
 
         public async Task<IReadOnlyList<CoverArtImageData>> LoadCoverArtImagesAsync(StorageFile file)
