@@ -19,8 +19,8 @@
         <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
         <RestoreLockedMode>true</RestoreLockedMode>
         <RootNamespace>Archivio</RootNamespace>
-        <Version>1.5.1</Version>
-        <ApplicationVersion>1.5.1.0</ApplicationVersion>
+        <Version>1.5.2</Version>
+        <ApplicationVersion>1.5.2.0</ApplicationVersion>
 
         <!-- App Options -->
         <Platforms>x86;x64;ARM64</Platforms>

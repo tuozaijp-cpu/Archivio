@@ -19,6 +19,29 @@ namespace Archivio.CompatibilityTests;
 
 internal static class MetadataUnitTests
 {
+    internal static void TestMetadataTextSanitizer()
+    {
+        var document = new MetadataDocument();
+        document.Work.Title = "Title\0\u001f\u007f\u0085text";
+        document.Work.Genres.Add("Genre\u000bvalue");
+        document.PeopleAndStaff.Cast.Add(new CastCredit { PersonName = "Actor\u0001Name" });
+        document.CustomFields["custom.text"] = new MetadataValue
+        {
+            Text = "Custom\u0002Text",
+            TextValues = ["First\u0003Value", "Second"]
+        };
+
+        MetadataTextSanitizer.Sanitize(document);
+
+        Assert(document.Work.Title == "Titletext", "control characters remained in a standard tag");
+        Assert(document.Work.Genres.Single() == "Genrevalue", "control characters remained in a list tag");
+        Assert(document.PeopleAndStaff.Cast.Single().PersonName == "ActorName", "control characters remained in a nested tag");
+        Assert(document.CustomFields["custom.text"].Text == "CustomText"
+            && document.CustomFields["custom.text"].TextValues.SequenceEqual(new[] { "FirstValue", "Second" }),
+            "control characters remained in a custom tag");
+        Assert(MetadataTextSanitizer.Sanitize("normal text") == "normal text", "ordinary text was changed");
+    }
+
     internal static void TestFfprobeMalformedJsonStrings()
     {
         const string validJson = """

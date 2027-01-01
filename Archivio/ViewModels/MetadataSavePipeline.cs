@@ -142,6 +142,7 @@ internal static class MetadataWriteExecutor
                 MetadataFieldIds.Participants,
                 StringComparer.OrdinalIgnoreCase);
             var document = MetadataDocumentMapper.FromSnapshot(metadata);
+            MetadataTextSanitizer.Sanitize(document);
             if (participantsChanged && string.IsNullOrWhiteSpace(metadata.Participants))
             {
                 document.PeopleAndStaff.Cast.Clear();
@@ -226,19 +227,30 @@ internal static class MetadataVerificationService
         }
 
         var actual = MetadataDocumentMapper.ToSnapshot(document);
+        var sanitizedExpected = new VideoMetadataSnapshot
+        {
+            Title = MetadataTextSanitizer.Sanitize(expected.Title),
+            Participants = MetadataTextSanitizer.Sanitize(expected.Participants),
+            CatalogNumber = MetadataTextSanitizer.Sanitize(expected.CatalogNumber),
+            Category = MetadataTextSanitizer.Sanitize(expected.Category),
+            Rating = MetadataTextSanitizer.Sanitize(expected.Rating),
+            ContentDistributor = MetadataTextSanitizer.Sanitize(expected.ContentDistributor),
+            Publisher = MetadataTextSanitizer.Sanitize(expected.Publisher),
+            Comment = MetadataTextSanitizer.Sanitize(expected.Comment)
+        };
         foreach (var field in fields)
         {
             var fieldId = MetadataChangePlanner.ResolveFieldId(field);
             var matches = fieldId switch
             {
-                MetadataFieldIds.WorkTitle => string.Equals(actual.Title, expected.Title, StringComparison.Ordinal),
-                MetadataFieldIds.Participants => string.Equals(actual.Participants, expected.Participants, StringComparison.Ordinal),
-                MetadataFieldIds.Comment => string.Equals(actual.Comment, expected.Comment, StringComparison.Ordinal),
-                MetadataFieldIds.Category => string.Equals(actual.Category, expected.Category, StringComparison.Ordinal),
-                MetadataFieldIds.CatalogNumber => string.Equals(actual.CatalogNumber, expected.CatalogNumber, StringComparison.Ordinal),
-                MetadataFieldIds.Publisher => string.Equals(actual.Publisher, expected.Publisher, StringComparison.Ordinal),
-                MetadataFieldIds.Label => string.Equals(actual.ContentDistributor, expected.ContentDistributor, StringComparison.Ordinal),
-                MetadataFieldIds.Rating => string.Equals(actual.Rating, expected.Rating, StringComparison.Ordinal),
+                MetadataFieldIds.WorkTitle => string.Equals(actual.Title, sanitizedExpected.Title, StringComparison.Ordinal),
+                MetadataFieldIds.Participants => string.Equals(actual.Participants, sanitizedExpected.Participants, StringComparison.Ordinal),
+                MetadataFieldIds.Comment => string.Equals(actual.Comment, sanitizedExpected.Comment, StringComparison.Ordinal),
+                MetadataFieldIds.Category => string.Equals(actual.Category, sanitizedExpected.Category, StringComparison.Ordinal),
+                MetadataFieldIds.CatalogNumber => string.Equals(actual.CatalogNumber, sanitizedExpected.CatalogNumber, StringComparison.Ordinal),
+                MetadataFieldIds.Publisher => string.Equals(actual.Publisher, sanitizedExpected.Publisher, StringComparison.Ordinal),
+                MetadataFieldIds.Label => string.Equals(actual.ContentDistributor, sanitizedExpected.ContentDistributor, StringComparison.Ordinal),
+                MetadataFieldIds.Rating => string.Equals(actual.Rating, sanitizedExpected.Rating, StringComparison.Ordinal),
                 MetadataFieldIds.ReleaseDate => actual.ReleaseDate.Date == expected.ReleaseDate.Date,
                 _ => true
             };
