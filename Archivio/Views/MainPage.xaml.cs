@@ -1804,6 +1804,10 @@ namespace Archivio.Views
 
         private void UpdateActionButtonStates()
         {
+            // 更新中に一覧を再構築すると、処理対象のロック状態を失う可能性がある。
+            ChooseFolderButton.IsEnabled = !ViewModel.IsBusy;
+            RefreshButton.IsEnabled = !ViewModel.IsBusy;
+
             var canInteractWithFile = ViewModel.CanStartVideoFileActions
                 && !_playbackController.IsPlaybackView
                 && !_isBatchOperationRunning;
@@ -2326,7 +2330,9 @@ namespace Archivio.Views
         private void UpdateContextMenuState()
         {
             // Dynamically enable/disable menu items
-            bool isItemSelected = ViewModel.IsVideoSelected && !_isBatchOperationRunning;
+            bool isItemSelected = ViewModel.IsVideoSelected
+                && ViewModel.SelectedVideo?.IsFileSaveInProgress != true
+                && !_isBatchOperationRunning;
             RenameMenuItem.IsEnabled = isItemSelected;
             RenameFromMetadataMenuItem.IsEnabled = isItemSelected;
             bool canRunBatchOperation = !_isBatchOperationRunning
@@ -2346,7 +2352,7 @@ namespace Archivio.Views
         private async Task RenameMenuItem_ClickCoreAsync(object sender, RoutedEventArgs e)
         {
             var selectedVideo = ViewModel.SelectedVideo;
-            if (selectedVideo == null) return;
+            if (selectedVideo == null || selectedVideo.IsFileSaveInProgress) return;
 
             var textBox = new TextBox
             {
@@ -2462,7 +2468,7 @@ namespace Archivio.Views
         private async Task ShowDeleteConfirmationAsync()
         {
             var selectedVideo = ViewModel.SelectedVideo;
-            if (selectedVideo == null) return;
+            if (selectedVideo == null || selectedVideo.IsFileSaveInProgress) return;
 
             var dialog = new ContentDialog
             {
@@ -2494,7 +2500,7 @@ namespace Archivio.Views
             await RunUiActionSafelyAsync("再MUX", async () =>
             {
                 var selectedVideo = ViewModel.SelectedVideo;
-                if (selectedVideo is not null)
+                if (selectedVideo is not null && !selectedVideo.IsFileSaveInProgress)
                 {
                     await _featureControllers.FileOperations.ReMuxAsync(selectedVideo);
                 }

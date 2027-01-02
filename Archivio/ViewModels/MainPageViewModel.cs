@@ -220,8 +220,13 @@ namespace Archivio.ViewModels
                         _selectedVideo.PropertyChanged += SelectedVideo_PropertyChanged;
                     }
 
-                    StatusMessage = string.Empty;
-                    HasOperationError = false;
+                    // ファイル処理中に別の項目を選択しても、処理状況を上書きしない。
+                    // 通常の選択変更時は従来どおり前のメッセージを消す。
+                    if (!IsBusy)
+                    {
+                        StatusMessage = string.Empty;
+                        HasOperationError = false;
+                    }
 
                     _details.SelectedVideo = value;
 
@@ -479,6 +484,13 @@ namespace Archivio.ViewModels
                 return;
             }
 
+            // 一覧を作り直すと、更新中の項目を別インスタンスへ置き換えて
+            // ファイル単位の更新ロックを回避できてしまうため、完了まで待つ。
+            if (_allVideosList.Any(item => item.IsFileSaveInProgress))
+            {
+                return;
+            }
+
             // 再読み込み時は外部での変更（ファイルの追加・削除・移動など）を反映するため、ファイルスキャンキャッシュをクリア
             _fileService.ClearEnumerationCache();
 
@@ -653,8 +665,15 @@ namespace Archivio.ViewModels
                 return (false, "A new file name is required.");
             }
 
+            if (item.IsFileSaveInProgress || item.IsDeleted)
+            {
+                return (false, "The file is currently being updated.");
+            }
+
             var oldPath = item.FullPath;
             StorageFile? file = null;
+            item.BeginFileSaveOperation();
+            using var busy = _busyOperations.EnterBusy();
             try
             {
                 file = await VideoFileStorageService.GetFileAsync(item);
@@ -728,16 +747,22 @@ namespace Archivio.ViewModels
 
                 return (false, ex.Message);
             }
+            finally
+            {
+                item.EndFileSaveOperation();
+            }
         }
 
         public async Task DeleteVideoAsync(VideoFileItem item)
         {
-            if (item == null)
+            if (item == null || item.IsFileSaveInProgress)
             {
                 return;
             }
 
             var pathToRemove = item.FullPath;
+            item.BeginFileSaveOperation();
+            using var busy = _busyOperations.EnterBusy();
 
             HasOperationError = false;
             try
@@ -781,6 +806,10 @@ namespace Archivio.ViewModels
             {
                 SetStatusError(LanguageManager.GetString("Msg_DeleteFailed", ex.Message), ex, item.FullPath);
             }
+            finally
+            {
+                item.EndFileSaveOperation();
+            }
         }
 
         public async Task ReMuxVideoAsync(VideoFileItem item)
@@ -790,9 +819,17 @@ namespace Archivio.ViewModels
                 return;
             }
 
+            if (item.IsFileSaveInProgress || item.IsDeleted)
+            {
+                return;
+            }
+
+            item.BeginFileSaveOperation();
             using var busy = _busyOperations.EnterBusy();
             HasOperationError = false;
-            StatusMessage = LanguageManager.GetString("Msg_ReMuxing");
+            StatusMessage = LanguageManager.GetString("Msg_ReMuxing", item.FileName);
+            string? failureMessage = null;
+            Exception? failureException = null;
 
             try
             {
@@ -852,25 +889,48 @@ namespace Archivio.ViewModels
             }
             catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2)
             {
-                SetStatusError(LanguageManager.GetString("Msg_FFmpegMissing"), ex, item.FullPath);
+                failureMessage = LanguageManager.GetString("Msg_FFmpegMissing");
+                failureException = ex;
             }
             catch (FfmpegProcessStartException ex)
             {
                 var message = LanguageManager.GetString("Msg_FFmpegProcessError");
-                SetStatusError(LanguageManager.GetString("Msg_ReMuxFailed", message), ex, item.FullPath);
+                failureMessage = LanguageManager.GetString("Msg_ReMuxFailed", message);
+                failureException = ex;
             }
             catch (FfmpegExecutionException ex)
             {
                 var message = LanguageManager.GetString("Msg_FFmpegExitError", ex.ExitCode, ex.ErrorText);
-                SetStatusError(LanguageManager.GetString("Msg_ReMuxFailed", message), ex, item.FullPath);
+                failureMessage = LanguageManager.GetString("Msg_ReMuxFailed", message);
+                failureException = ex;
             }
             catch (FfmpegProcessTimeoutException ex)
             {
-                SetStatusError(LanguageManager.GetString("Msg_ReMuxFailed", LanguageManager.GetString("Msg_FFmpegTimeout")), ex, item.FullPath);
+                failureMessage = LanguageManager.GetString("Msg_ReMuxFailed", LanguageManager.GetString("Msg_FFmpegTimeout"));
+                failureException = ex;
             }
             catch (Exception ex)
             {
-                SetStatusError(LanguageManager.GetString("Msg_ReMuxFailed", ex.Message), ex, item.FullPath);
+                failureMessage = LanguageManager.GetString("Msg_ReMuxFailed", ex.Message);
+                failureException = ex;
+            }
+            finally
+            {
+                item.EndFileSaveOperation();
+                if (failureMessage is not null)
+                {
+                    // FFmpegは失敗時にも出力先を作成することがあるため、
+                    // ロック解除後に再スキャンして不完全な出力も一覧へ反映する。
+                    await RefreshFilesAsync();
+                    var refreshedTarget = _allVideosList.FirstOrDefault(candidate =>
+                        string.Equals(candidate.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
+                    if (refreshedTarget is not null)
+                    {
+                        SelectedVideo = refreshedTarget;
+                    }
+
+                    SetStatusError(failureMessage, failureException, item.FullPath);
+                }
             }
         }
 

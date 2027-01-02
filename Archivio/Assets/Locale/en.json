@@ -204,7 +204,7 @@
   "Msg_FileCacheUpdatedFailed": "Failed to update the cache after the file operation.",
   "Msg_GetFolderPathFailed": "Failed to get folder path.",
   "Msg_LaunchFolderOpenFailed": "Could not open the folder specified at launch: {0}",
-  "Msg_ReMuxing": "Re-muxing with FFmpeg...",
+  "Msg_ReMuxing": "Re-muxing with FFmpeg... Target: {0}",
   "Msg_ReMuxFailed": "Re-muxing failed: {0}",
   "Msg_ReMuxSuccess": "Re-muxing completed successfully.",
   "Msg_FFmpegMissing": "FFmpeg is not installed on the system, or not registered in the PATH environment variable.",
